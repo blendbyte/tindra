@@ -121,6 +121,16 @@ describe('IssueListView', () => {
       expect(wrapper.text()).toContain('No projects yet')
     })
 
+    it('tells a user restricted to their teams to ask for a team instead of offering to create a project', () => {
+      vi.mocked(useAuthStore).mockReturnValue({ user: { timezone: 'UTC', project_access: 'teams' }, setUser: vi.fn() } as any)
+      setupMocks({ projects: [] })
+      const wrapper = mount(IssueListView, { global: { stubs } })
+      expect(wrapper.text()).toContain("You don't have access to any projects yet")
+      expect(wrapper.text()).toContain('Ask an admin to add you to a team.')
+      expect(wrapper.text()).not.toContain('Create project')
+      expect(wrapper.find('.empty-state__actions').exists()).toBe(false)
+    })
+
     it('shows "No open issues" when issues exist but filtered view is empty', () => {
       // noOpenIssues = !noIssues && filtered.length === 0 && !isFiltered
       // Need allIssues > 0 but filtered = 0.

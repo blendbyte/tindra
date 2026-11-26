@@ -486,6 +486,20 @@ describe('DashboardView', () => {
       expect(wrapper.find('.brief').exists()).toBe(false)
     })
 
+    it('tells a user restricted to their teams to ask for a team instead of offering to create a project', () => {
+      vi.mocked(useAuthStore).mockReturnValue({ user: { timezone: 'UTC', project_access: 'teams' }, setUser: vi.fn() } as any)
+      const wrapper = makeWrapper({
+        projects: [],
+        issues: { issues: [], total: 0, has_more: false },
+        txSummaries: [],
+        releases: { releases: [], total: 0, has_more: false },
+      })
+      expect(wrapper.text()).toContain("You don't have access to any projects yet")
+      expect(wrapper.text()).toContain('Ask an admin to add you to a team.')
+      expect(wrapper.text()).not.toContain('Create project')
+      expect(wrapper.find('.empty-state__actions').exists()).toBe(false)
+    })
+
     it('navigates to create project when button is clicked', async () => {
       const wrapper = makeWrapper({
         projects: [],

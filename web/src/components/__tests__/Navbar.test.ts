@@ -49,6 +49,7 @@ vi.mock('@/composables/useBriefingData', async (importOriginal) => ({
 import Navbar from '../Navbar.vue'
 import { useUiStore } from '@/stores/ui'
 import { useProjectsStore } from '@/stores/projects'
+import { useAuthStore } from '@/stores/auth'
 import { apiFetch } from '@/api/client'
 import { forgetPushOnThisDevice, pushEndpointOnThisDevice } from '@/composables/usePushNotifications'
 
@@ -292,6 +293,16 @@ describe('Navbar', () => {
       expect(wrapper.find('.popover').exists()).toBe(false)
     })
 
+    it('tells a user restricted to their teams to ask for a team instead of offering to create a project', async () => {
+      useAuthStore().setUser({ project_access: 'teams' } as any)
+      const wrapper = makeWrapper([])
+      await wrapper.find('.nav__projects-trigger').trigger('click')
+      const empty = wrapper.find('.popover-empty')
+      expect(empty.text()).toContain("You don't have access to any projects yet")
+      expect(empty.text()).toContain('Ask an admin to add you to a team.')
+      expect(empty.find('.btn--primary').exists()).toBe(false)
+    })
+
     it('closes the popover when the Done footer button is clicked', async () => {
       const wrapper = makeWrapper([makeProject('1', 'Alpha')])
       await wrapper.find('.nav__projects-trigger').trigger('click')
@@ -460,6 +471,7 @@ describe('Navbar', () => {
         expect(labels).toContain('Projects')
         expect(labels).not.toContain('Alerts')
         expect(labels).toContain('Users')
+        expect(labels).toContain('Teams')
         expect(labels).toContain('Audit')
         expect(labels).toContain('Tokens')
         expect(labels).toContain('Profile')
@@ -468,6 +480,7 @@ describe('Navbar', () => {
       it.each([
         ['/settings/projects', 'Projects'],
         ['/settings/users', 'Users'],
+        ['/settings/teams', 'Teams'],
         ['/settings/audit', 'Audit'],
         ['/settings/tokens', 'Tokens'],
         ['/settings/profile', 'Profile'],
