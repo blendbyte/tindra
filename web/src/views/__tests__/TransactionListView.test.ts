@@ -54,6 +54,7 @@ import TransactionListView from '../TransactionListView.vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useProjectsStore } from '@/stores/projects'
 import { usePerformanceStore } from '@/stores/performance'
+import { useAuthStore } from '@/stores/auth'
 import { apiFetch } from '@/api/client'
 
 interface QueryOptionsMock {
@@ -132,6 +133,7 @@ function setupMocks(
 }
 
 beforeEach(() => {
+  vi.mocked(useAuthStore).mockReturnValue({ user: { timezone: 'UTC' } } as any)
   vi.mocked(useQuery).mockReset()
   vi.mocked(useProjectsStore).mockReset()
   vi.mocked(usePerformanceStore).mockReset()
@@ -190,6 +192,16 @@ describe('TransactionListView', () => {
       setupMocks([], false, false, [])
       const wrapper = mount(TransactionListView, { global: { stubs } })
       expect(wrapper.text()).toContain('No projects yet')
+    })
+
+    it('tells a user restricted to their teams to ask for a team instead of offering to create a project', () => {
+      vi.mocked(useAuthStore).mockReturnValue({ user: { timezone: 'UTC', project_access: 'teams' } } as any)
+      setupMocks([], false, false, [])
+      const wrapper = mount(TransactionListView, { global: { stubs } })
+      expect(wrapper.text()).toContain("You don't have access to any projects yet")
+      expect(wrapper.text()).toContain('Ask an admin to add you to a team.')
+      expect(wrapper.text()).not.toContain('Create project')
+      expect(wrapper.find('.empty-state__actions').exists()).toBe(false)
     })
 
     it('shows no data empty state when transactions list is empty', () => {
