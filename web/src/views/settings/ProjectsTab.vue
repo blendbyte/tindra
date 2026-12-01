@@ -12,6 +12,7 @@ import type { Project, ProjectQuota, ProjectTeamEntry, ScrubPattern } from '@/ap
 import Icon from '@/components/Icon.vue'
 import Sparkline from '@/components/Sparkline.vue'
 import ProjectTeamsPanel from './ProjectTeamsPanel.vue'
+import { NO_ACCESS_TITLE, NO_ACCESS_BODY } from '@/composables/useProjectAccess'
 import { formatBytes, useTeams, useMonthlyEvents, usePermissions, useProjects, useServerSettings } from './shared'
 
 const { show: showToast } = useToast()
@@ -21,6 +22,7 @@ const qc = useQueryClient()
 const route = useRoute()
 const { dsnFor } = useConfig()
 const { me, canManageProjects } = usePermissions()
+const restrictedAccess = computed(() => me.value?.project_access === 'teams')
 const { projects } = useProjects()
 // Teams a new project can be attached to; only holders of manage_projects can create projects (and list teams).
 const { teams } = useTeams(canManageProjects)
@@ -88,6 +90,11 @@ function teamsOf(p: Project): { id: string; name: string }[] {
 
 // '' shows every project, 'none' the ones no team has, otherwise a team id.
 const teamFilter = ref('')
+const teamFilters = computed(() => [
+  { id: '', name: 'All' },
+  ...teams.value.map(t => ({ id: t.id, name: t.name })),
+  { id: 'none', name: 'No team' },
+])
 
 const filteredProjects = computed(() => {
   const list = sortedProjects.value
@@ -142,8 +149,13 @@ const editError = ref<string | null>(null)
 const confirmingDelete = ref<string | null>(null)
 const deleteConfirmText = ref('')
 
-// Which project's access panel is open
+// Which project's access panel is open. It shares the space under the actions
+// with the data privacy panel, so opening one closes the other.
 const accessProject = ref<string | null>(null)
+function toggleTeamsPanel(id: string) {
+  privacyProject.value = null
+  accessProject.value = accessProject.value === id ? null : id
+}
 
 // Privacy / scrubbing state
 const privacyProject = ref<string | null>(null)
@@ -154,6 +166,7 @@ const privacyBuiltinIP = ref(false)
 const privacyError = ref<string | null>(null)
 
 function openPrivacy(p: Project) {
+  accessProject.value = null
   privacyProject.value = p.id
   privacyScrubFields.value = [...(p.scrub_fields ?? [])]
   privacyScrubFieldInput.value = ''
@@ -476,10 +489,10 @@ function copyDsn(key: string, projectId: string) {
     <div class="settings-empty__icon">
       <Icon name="package" :size="28" />
     </div>
-    <div class="settings-empty__title">No projects yet</div>
+    <div class="settings-empty__title">{{ restrictedAccess ? NO_ACCESS_TITLE : 'No projects yet' }}</div>
     <div class="settings-empty__body">
       <template v-if="canManageProjects">Create your first project to get a DSN and start capturing errors and traces.</template>
-      <template v-else-if="me?.project_access === 'teams'">You don't have access to any projects yet. Ask an admin to add you to a team.</template>
+      <template v-else-if="restrictedAccess">{{ NO_ACCESS_BODY }}</template>
       <template v-else>No projects have been created yet. Ask an admin to create one.</template>
     </div>
     <button v-if="canManageProjects" class="btn btn--primary" style="margin-top: 4px" @click="openNewProject">
@@ -489,13 +502,18 @@ function copyDsn(key: string, projectId: string) {
   </div>
 
   <!-- Project list -->
-  <div v-if="projects.length > 0 && canManageProjects && teams.length > 0" style="display: flex; align-items: center; gap: 8px; margin: 12px 0 8px">
-    <label class="field__label" for="proj-team-filter" style="margin: 0">Team</label>
-    <select id="proj-team-filter" v-model="teamFilter" class="field__input" style="width: auto; min-width: 160px">
-      <option value="">All projects</option>
-      <option v-for="t in teams" :key="t.id" :value="t.id">{{ t.name }}</option>
-      <option value="none">No team</option>
-    </select>
+  <div v-if="projects.length > 0 && canManageProjects && teams.length > 0" class="audit-toolbar" role="group" aria-label="Filter projects by team">
+    <button
+      v-for="f in teamFilters"
+      :key="f.id"
+      type="button"
+      class="audit-chip"
+      :class="{ 'audit-chip--active': teamFilter === f.id }"
+      :aria-pressed="teamFilter === f.id"
+      @click="teamFilter = f.id"
+    >
+      {{ f.name }}
+    </button>
   </div>
 
   <div v-if="projects.length > 0" class="proj-grid" :style="showNewProject ? 'margin-top: 12px' : ''">
@@ -739,7 +757,7 @@ function copyDsn(key: string, projectId: string) {
               <Icon name="shield" :size="12" />
               Data privacy
             </button>
-            <button class="btn" @click="accessProject = accessProject === p.id ? null : p.id">
+            <button class="btn" @click="toggleTeamsPanel(p.id)">
               <Icon name="users" :size="12" />
               Teams
             </button>
@@ -807,6 +825,9 @@ function copyDsn(key: string, projectId: string) {
           </form>
         </template>
       </div>
+    </div>
+    <div v-if="filteredProjects.length === 0" class="proj-card" style="padding: 24px 16px; color: var(--text-3); font-size: var(--text-sm); text-align: center">
+      {{ teamFilter === 'none' ? 'Every project belongs to a team.' : 'No projects in this team yet. Attach one with the Teams button on a project.' }}
     </div>
   </div>
 </template>

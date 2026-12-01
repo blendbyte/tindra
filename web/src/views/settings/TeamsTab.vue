@@ -27,16 +27,27 @@ function nameTaken(e: unknown): boolean {
 }
 
 // ── Create ────────────────────────────────────────────────────────────────────
+const showCreate = ref(false)
 const newName = ref('')
 const createError = ref<string | null>(null)
+
+function openCreate() {
+  showCreate.value = true
+  editingId.value = null
+}
+
+function closeCreate() {
+  showCreate.value = false
+  newName.value = ''
+  createError.value = null
+}
 
 const { mutate: createTeam, isPending: creating } = useMutation({
   mutationFn: (name: string) =>
     apiFetch<Team>('/api/teams', { method: 'POST', body: JSON.stringify({ name }) }),
   onSuccess: (team) => {
     invalidate()
-    newName.value = ''
-    createError.value = null
+    closeCreate()
     openTeam(team)
     showToast(`Team ${team.name} created`, 'success')
   },
@@ -61,6 +72,19 @@ function openTeam(g: Team) {
   editName.value = g.name
   editMembers.value = [...g.member_ids]
   editError.value = null
+}
+
+// The row names the first few members, so a team can be told apart without opening it.
+function memberSummary(g: Team): string {
+  const count = `${g.member_ids.length} member${g.member_ids.length === 1 ? '' : 's'}`
+  const names = g.member_ids
+    .map((id) => users.value.find((u) => u.id === id))
+    .filter((u) => u !== undefined)
+    .map((u) => u.name || u.email)
+  if (names.length === 0) return count
+  const shown = names.slice(0, 3)
+  const more = g.member_ids.length - shown.length
+  return `${count}: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}`
 }
 
 function toggleTeam(g: Team) {
@@ -134,6 +158,10 @@ async function removeTeam(g: Team) {
         {{ teams.length }} team{{ teams.length === 1 ? '' : 's' }}. Members of a team see the projects attached to it; attach a project from the Projects tab.
       </div>
     </div>
+    <button v-if="canManageUsers && !showCreate" class="btn btn--primary" @click="openCreate">
+      <Icon name="plus" :size="12" />
+      New team
+    </button>
   </div>
 
   <div v-if="!canManageUsers" class="settings-empty">
@@ -145,63 +173,88 @@ async function removeTeam(g: Team) {
   </div>
 
   <template v-else>
-    <form class="callback-row" style="margin-bottom: 16px" @submit.prevent="submitCreate">
-      <input
-        v-model="newName"
-        class="field__input"
-        maxlength="100"
-        placeholder="Team name, e.g. Backend team"
-        aria-label="New team name"
-      />
-      <button type="submit" class="btn btn--primary" :disabled="!newName.trim() || creating">
-        <Icon name="plus" :size="12" />
-        Create team
-      </button>
+    <form v-if="showCreate" class="proj-card proj-card--form" style="margin-bottom: 16px" @submit.prevent="submitCreate">
+      <div class="proj-card__head" style="cursor: default">
+        <span class="platform-badge"><Icon name="users" :size="11" /></span>
+        <div style="min-width: 0; flex: 1; font-size: var(--text-sm); font-weight: 500; color: var(--text-1)">New team</div>
+        <button type="button" class="btn btn--ghost" style="padding: 2px 6px" aria-label="Close new team form" @click="closeCreate">
+          <Icon name="x" :size="12" />
+        </button>
+      </div>
+      <div class="proj-card__body">
+        <div class="proj-config-grid">
+          <div class="field">
+            <label class="field__label" for="team-new-name">Name</label>
+            <input
+              id="team-new-name"
+              v-model="newName"
+              class="field__input"
+              maxlength="100"
+              placeholder="Backend team"
+              autofocus
+            />
+            <div class="field__hint">You add members next.</div>
+          </div>
+        </div>
+        <div v-if="createError" class="proj-form-error">{{ createError }}</div>
+        <div style="display: flex; gap: 8px; margin-top: 14px">
+          <button type="submit" class="btn btn--primary" :disabled="!newName.trim() || creating">
+            {{ creating ? 'Creating…' : 'Create team' }}
+          </button>
+          <button type="button" class="btn btn--ghost" @click="closeCreate">Cancel</button>
+        </div>
+      </div>
     </form>
-    <div v-if="createError" class="proj-form-error" style="margin-bottom: 16px">{{ createError }}</div>
 
-    <div v-if="teams.length === 0" class="settings-empty">
+    <div v-if="teams.length === 0 && !showCreate" class="settings-empty">
       <div class="settings-empty__icon">
         <Icon name="users" :size="28" />
       </div>
       <div class="settings-empty__title">No teams yet</div>
       <div class="settings-empty__body">Create a team, add members, then attach projects to it so they can see them.</div>
+      <button class="btn btn--primary" style="margin-top: 4px" @click="openCreate">
+        <Icon name="plus" :size="12" />
+        Create team
+      </button>
     </div>
 
-    <div
-      v-for="g in teams"
-      :key="g.id"
-      class="proj-card"
-      :class="{ 'proj-card--open': editingId === g.id }"
-    >
+    <div v-if="teams.length > 0" class="proj-grid">
       <div
-        class="proj-card__head"
-        v-clickable
-        :aria-expanded="editingId === g.id"
-        @click="toggleTeam(g)"
+        v-for="g in teams"
+        :key="g.id"
+        class="proj-card"
+        :class="{ 'proj-card--open': editingId === g.id }"
       >
-        <div style="min-width: 0">
-          <div class="proj-card__name" :title="g.name">{{ g.name }}</div>
-          <div class="proj-card__meta">{{ g.member_ids.length }} member{{ g.member_ids.length === 1 ? '' : 's' }}</div>
-        </div>
-        <span class="rule__caret">
-          <Icon :name="editingId === g.id ? 'chevron-down' : 'chevron-right'" :size="11" />
-        </span>
-      </div>
-
-      <div v-if="editingId === g.id" class="proj-card__body">
-        <form @submit.prevent="submitSave(g)">
-          <div class="field">
-            <label class="field__label" :for="`team-name-${g.id}`">Name</label>
-            <input :id="`team-name-${g.id}`" v-model="editName" class="field__input" maxlength="100" />
+        <div
+          class="proj-card__head"
+          v-clickable
+          :aria-expanded="editingId === g.id"
+          @click="toggleTeam(g)"
+        >
+          <span class="platform-badge"><Icon name="users" :size="11" /></span>
+          <div style="min-width: 0; flex: 1">
+            <div class="proj-card__name" :title="g.name">{{ g.name }}</div>
+            <div class="proj-card__meta">{{ memberSummary(g) }}</div>
           </div>
-          <div class="field">
-            <label class="field__label">Members</label>
-            <div class="rule__project-checks">
-              <label v-for="u in users" :key="u.id" class="rule__project-check">
-                <input v-model="editMembers" type="checkbox" :value="u.id" />
-                {{ u.name || u.email }}
-              </label>
+          <span class="rule__caret">
+            <Icon :name="editingId === g.id ? 'chevron-down' : 'chevron-right'" :size="11" />
+          </span>
+        </div>
+
+        <form v-if="editingId === g.id" class="proj-card__body" @submit.prevent="submitSave(g)">
+          <div class="proj-config-grid">
+            <div class="field">
+              <label class="field__label" :for="`team-name-${g.id}`">Name</label>
+              <input :id="`team-name-${g.id}`" v-model="editName" class="field__input" maxlength="100" />
+            </div>
+            <div class="field" style="grid-column: 1 / -1">
+              <div class="field__label">Members</div>
+              <div class="rule__project-checks">
+                <label v-for="u in users" :key="u.id" class="rule__project-check">
+                  <input v-model="editMembers" type="checkbox" :value="u.id" />
+                  {{ u.name || u.email }}
+                </label>
+              </div>
             </div>
           </div>
           <div v-if="editError" class="proj-form-error">{{ editError }}</div>

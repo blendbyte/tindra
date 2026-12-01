@@ -769,18 +769,18 @@ describe('set password panel', () => {
     it('hides the setting while there is no team and nobody is restricted', () => {
       mockQueries({ users: [adminUser], teams: [] })
       const wrapper = mountTab()
-      expect(wrapper.findAll('th').map(th => th.text())).not.toContain('Project access')
+      expect(wrapper.findAll('th').map(th => th.text())).not.toContain('Access')
       expect(wrapper.find('select.perm-access').exists()).toBe(false)
     })
 
     it('shows a select per user once a team exists', () => {
       mockQueries({ users: [adminUser, restricted], teams: [ops] })
       const wrapper = mountTab()
-      expect(wrapper.findAll('th').map(th => th.text())).toContain('Project access')
+      expect(wrapper.findAll('th').map(th => th.text())).toContain('Access')
       expect((accessSelect(wrapper, 'admin@example.com').element as HTMLSelectElement).value).toBe('all')
       expect((accessSelect(wrapper, 'bob@example.com').element as HTMLSelectElement).value).toBe('teams')
       expect(wrapper.findAll('select.perm-access option').map(o => o.text())).toEqual([
-        'All projects', "Their teams' projects", 'All projects', "Their teams' projects",
+        'All projects', 'Their teams', 'All projects', 'Their teams',
       ])
     })
 
@@ -1018,7 +1018,7 @@ describe('set password panel', () => {
       })
       const wrapper = mountTab()
       const row = (email: string) => wrapper.findAll('tbody tr').find(r => r.text().includes(email))!
-      expect(wrapper.findAll('th').map(th => th.text())).toContain('Project access')
+      expect(wrapper.findAll('th').map(th => th.text())).toContain('Access')
       expect(row('p1@example.com').text()).toContain('Ops, Dev')
       expect(row('p2@example.com').text()).toContain('All projects')
       expect(row('p3@example.com').text()).toContain('Unknown team')

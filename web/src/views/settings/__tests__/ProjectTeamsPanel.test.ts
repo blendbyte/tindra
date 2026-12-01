@@ -72,11 +72,13 @@ describe('ProjectTeamsPanel', () => {
   it('says who sees the project', () => {
     const text = mountPanel({ 'project-teams': loose }).text()
     expect(text).toContain('Members of these teams see this project')
-    expect(text).toContain('everyone with access to all projects')
+    expect(text).toContain('Everyone with access to all projects sees it too')
   })
 
   it('hints at the Teams tab when there is no team yet', () => {
-    expect(mountPanel({ 'project-teams': loose, teams: [] }).text()).toContain('No teams yet')
+    const wrapper = mountPanel({ 'project-teams': loose, teams: [] })
+    expect(wrapper.text()).toContain('No teams yet. Create one in the Teams tab')
+    expect(wrapper.find('.rule__project-checks').exists()).toBe(false)
   })
 
   describe('showing the current teams', () => {
@@ -188,6 +190,19 @@ describe('ProjectTeamsPanel', () => {
       await flushPromises()
       expect(wrapper.text()).toContain('Failed to save the project teams')
       expect(wrapper.emitted('close')).toBeUndefined()
+    })
+
+    it('keeps Save disabled until the project teams have loaded, and while saving', async () => {
+      const loading = mountPanel()
+      expect(loading.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+      loading.unmount()
+      const wrapper = mountPanel({ 'project-teams': inOps })
+      expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined()
+      mutations[mutations.length - 1].isPending.value = true
+      await flushPromises()
+      const submit = wrapper.find('button[type="submit"]')
+      expect(submit.text()).toBe('Saving…')
+      expect(submit.attributes('disabled')).toBeDefined()
     })
 
     it('closes without saving on Cancel', async () => {

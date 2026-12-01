@@ -4545,17 +4545,25 @@ input.row-check {
 
 /* ---------- Team permissions table ---------- */
 
+/* Compact select in a permissions row, drawn like a filter chip. */
 .perm-access {
+  appearance: none;
+  height: 24px;
+  padding: 0 22px 0 8px;
   font: inherit;
   font-size: var(--text-xs);
-  padding: 2px 4px;
   color: var(--text-1);
-  background: transparent;
-  border: 1px solid var(--border-soft);
-  border-radius: 6px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 16 16' fill='none' stroke='%236b6b80' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 7px center;
+  border: 1px solid var(--border);
+  border-radius: 3px;
   cursor: pointer;
+  transition: border-color 120ms;
 }
+.perm-access:hover:not(:disabled) { border-color: var(--text-3); }
+.perm-access:focus-visible { outline: none; border-color: var(--accent); }
 .perm-access:disabled { cursor: default; opacity: 0.6; }
+.team-perms-table th.perm-col--access,
+.team-perms-table td.perm-col--access { width: auto; white-space: nowrap; }
 .team-perms-table th.perm-col,
 .team-perms-table td.perm-col {
   text-align: center;
@@ -4574,6 +4582,7 @@ input.row-check {
   flex-direction: column;
   gap: 2px;
 }
+.team-member__email { font-size: 12px; overflow-wrap: normal; }
 .team-badge {
   display: inline-block;
   padding: 1px 5px;

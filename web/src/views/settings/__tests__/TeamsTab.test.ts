@@ -100,6 +100,19 @@ describe('TeamsTab', () => {
       expect(text).toContain('0 members')
     })
 
+    it('names the first three members on the row and counts the rest', () => {
+      const people = ['Ann', 'Ben', 'Cy', 'Dee', 'Eve'].map((name, i) => ({ ...bob, id: `u-${i}`, name }))
+      const big = { ...ops, member_ids: [...people.map(p => p.id), 'gone'] }
+      mockQueries({ teams: [big], users: people })
+      // A member the user list does not have still counts among the rest.
+      expect(mountTab().find('.proj-card__meta').text()).toBe('6 members: Ann, Ben, Cy and 3 more')
+    })
+
+    it('names a member without a name by email', () => {
+      mockQueries({ teams: [ops], users: [{ ...bob, name: '' }] })
+      expect(mountTab().find('.proj-card__meta').text()).toBe('1 member: bob@example.com')
+    })
+
     it('shows an empty state when there are no teams', () => {
       mockQueries({ teams: [], users: [adminUser] })
       expect(mountTab().text()).toContain('No teams yet')
@@ -107,17 +120,57 @@ describe('TeamsTab', () => {
   })
 
   describe('create', () => {
-    it('keeps the button disabled while the name is blank', async () => {
+    async function openCreate() {
       const wrapper = mountTab()
+      await wrapper.findAll('button').find(b => b.text() === 'New team')!.trigger('click')
+      return wrapper
+    }
+
+    it('opens the form from the header and closes it again without keeping the name', async () => {
+      const wrapper = await openCreate()
+      expect(wrapper.findAll('button').some(b => b.text() === 'New team')).toBe(false)
+      await wrapper.find('#team-new-name').setValue('Backend team')
+      await wrapper.find('button[aria-label="Close new team form"]').trigger('click')
+      expect(wrapper.find('#team-new-name').exists()).toBe(false)
+      await wrapper.findAll('button').find(b => b.text() === 'New team')!.trigger('click')
+      expect((wrapper.find('#team-new-name').element as HTMLInputElement).value).toBe('')
+    })
+
+    it('offers to create the first team from the empty state', async () => {
+      mockQueries({ teams: [], users: [adminUser] })
+      const wrapper = mountTab()
+      await wrapper.findAll('button').find(b => b.text() === 'Create team')!.trigger('click')
+      expect(wrapper.find('#team-new-name').exists()).toBe(true)
+      expect(wrapper.text()).not.toContain('No teams yet')
+    })
+
+    it('closes the open team when the form opens', async () => {
+      const wrapper = mountTab()
+      await wrapper.find('.proj-card__head').trigger('click')
+      await wrapper.findAll('button').find(b => b.text() === 'New team')!.trigger('click')
+      expect(wrapper.find('#team-name-g-1').exists()).toBe(false)
+    })
+
+    it('keeps the button disabled while the name is blank', async () => {
+      const wrapper = await openCreate()
       const button = wrapper.find('form button[type="submit"]')
       expect(button.attributes('disabled')).toBeDefined()
-      await wrapper.find('input[aria-label="New team name"]').setValue('   ')
+      await wrapper.find('#team-new-name').setValue('   ')
       expect(button.attributes('disabled')).toBeDefined()
+      await wrapper.find('#team-new-name').setValue('Ops')
+      expect(button.attributes('disabled')).toBeUndefined()
+    })
+
+    it('says so while the team is being created', async () => {
+      const wrapper = await openCreate()
+      mutations[M.createTeam].isPending.value = true
+      await flushPromises()
+      expect(wrapper.find('form button[type="submit"]').text()).toBe('Creating…')
     })
 
     it('creates a team with the trimmed name', async () => {
-      const wrapper = mountTab()
-      await wrapper.find('input[aria-label="New team name"]').setValue('  Backend team  ')
+      const wrapper = await openCreate()
+      await wrapper.find('#team-new-name').setValue('  Backend team  ')
       await wrapper.find('form').trigger('submit')
       expect(mutations[M.createTeam].mutate).toHaveBeenCalledWith('Backend team')
     })
@@ -129,24 +182,25 @@ describe('TeamsTab', () => {
       expect(apiFetch).toHaveBeenCalledWith('/api/teams', { method: 'POST', body: JSON.stringify({ name: 'Ops' }) })
     })
 
-    it('refreshes the lists, opens the new team and says so', async () => {
-      const wrapper = mountTab()
+    it('refreshes the lists, closes the form, opens the new team and says so', async () => {
+      const wrapper = await openCreate()
       mutations[M.createTeam].opts.onSuccess(ops)
       await flushPromises()
       expect(invalidatedKeys()).toEqual(expect.arrayContaining(['teams', 'project-teams', 'projects', 'users']))
       expect(showToast).toHaveBeenCalledWith('Team Ops created', 'success')
+      expect(wrapper.find('#team-new-name').exists()).toBe(false)
       expect(wrapper.find('input[id="team-name-g-1"]').exists()).toBe(true)
     })
 
     it('reports a name that is already taken', async () => {
-      const wrapper = mountTab()
+      const wrapper = await openCreate()
       mutations[M.createTeam].opts.onError(new ApiError(409, 'team name already taken'))
       await flushPromises()
       expect(wrapper.text()).toContain('A team with this name already exists')
     })
 
     it('reports any other failure', async () => {
-      const wrapper = mountTab()
+      const wrapper = await openCreate()
       mutations[M.createTeam].opts.onError(new ApiError(500, 'boom'))
       await flushPromises()
       expect(wrapper.text()).toContain('Failed to create team')
@@ -169,11 +223,35 @@ describe('TeamsTab', () => {
       expect((boxes[1].element as HTMLInputElement).checked).toBe(true)
     })
 
+    it('closes the team on a second click on its row, and on Cancel', async () => {
+      const wrapper = await openOps()
+      await wrapper.find('.proj-card__head').trigger('click')
+      expect(wrapper.find('#team-name-g-1').exists()).toBe(false)
+      await wrapper.find('.proj-card__head').trigger('click')
+      await wrapper.findAll('button').find(b => b.text() === 'Cancel')!.trigger('click')
+      expect(wrapper.find('#team-name-g-1').exists()).toBe(false)
+    })
+
+    it('lists a member without a name by email', async () => {
+      mockQueries({ teams: [ops], users: [{ ...bob, name: '' }] })
+      const wrapper = await openOps()
+      expect(wrapper.findAll('.rule__project-check').map(l => l.text())).toEqual(['bob@example.com'])
+    })
+
+    it('says so while the team is being saved', async () => {
+      const wrapper = await openOps()
+      mutations[M.saveTeam].isPending.value = true
+      await flushPromises()
+      const submit = wrapper.find('form.proj-card__body button[type="submit"]')
+      expect(submit.text()).toBe('Saving…')
+      expect(submit.attributes('disabled')).toBeDefined()
+    })
+
     it('saves the new name and members', async () => {
       const wrapper = await openOps()
       await wrapper.find('#team-name-g-1').setValue('Platform')
       await wrapper.findAll('.rule__project-check input')[0].setValue(true)
-      await wrapper.find('.proj-card__body form').trigger('submit')
+      await wrapper.find('form.proj-card__body').trigger('submit')
       expect(mutations[M.saveTeam].mutate).toHaveBeenCalledWith({
         team: ops, name: 'Platform', memberIds: ['user-2', 'user-1'],
       })
@@ -191,7 +269,7 @@ describe('TeamsTab', () => {
       async function untickBob() {
         const wrapper = await openOps()
         await wrapper.findAll('.rule__project-check input')[1].setValue(false)
-        await wrapper.find('.proj-card__body form').trigger('submit')
+        await wrapper.find('form.proj-card__body').trigger('submit')
         await flushPromises()
       }
 
@@ -232,7 +310,7 @@ describe('TeamsTab', () => {
       it('does not preview when only adding members', async () => {
         const wrapper = await openOps()
         await wrapper.findAll('.rule__project-check input')[0].setValue(true)
-        await wrapper.find('.proj-card__body form').trigger('submit')
+        await wrapper.find('form.proj-card__body').trigger('submit')
         await flushPromises()
         expect(apiFetch).not.toHaveBeenCalled()
         expect(mutations[M.saveTeam].mutate).toHaveBeenCalled()
@@ -242,7 +320,7 @@ describe('TeamsTab', () => {
     it('does not save a blank name', async () => {
       const wrapper = await openOps()
       await wrapper.find('#team-name-g-1').setValue('  ')
-      await wrapper.find('.proj-card__body form').trigger('submit')
+      await wrapper.find('form.proj-card__body').trigger('submit')
       expect(mutations[M.saveTeam].mutate).not.toHaveBeenCalled()
     })
 
@@ -277,6 +355,13 @@ describe('TeamsTab', () => {
       mutations[M.saveTeam].opts.onError(new ApiError(409, 'team name already taken'))
       await flushPromises()
       expect(wrapper.text()).toContain('A team with this name already exists')
+    })
+
+    it('reports any other failure to save', async () => {
+      const wrapper = await openOps()
+      mutations[M.saveTeam].opts.onError(new ApiError(500, 'boom'))
+      await flushPromises()
+      expect(wrapper.text()).toContain('Failed to save team')
     })
   })
 
@@ -321,6 +406,19 @@ describe('TeamsTab', () => {
       vi.mocked(apiFetch).mockResolvedValue(undefined)
       await mutations[M.deleteTeam].opts.mutationFn(ops)
       expect(apiFetch).toHaveBeenCalledWith('/api/teams/g-1', { method: 'DELETE' })
+    })
+
+    it('closes the deleted team if it was open, and leaves another open team alone', async () => {
+      const dev = { ...ops, id: 'g-2', name: 'Dev', member_ids: [] }
+      mockQueries({ teams: [ops, dev], users: [adminUser, bob] })
+      const wrapper = mountTab()
+      await wrapper.findAll('.proj-card__head')[0].trigger('click')
+      mutations[M.deleteTeam].opts.onSuccess(undefined, dev)
+      await flushPromises()
+      expect(wrapper.find('#team-name-g-1').exists()).toBe(true)
+      mutations[M.deleteTeam].opts.onSuccess(undefined, ops)
+      await flushPromises()
+      expect(wrapper.find('#team-name-g-1').exists()).toBe(false)
     })
 
     it('refreshes and confirms once deleted, and toasts a failure', async () => {

@@ -63,20 +63,22 @@ async function submit() {
 <template>
   <form class="privacy-panel" @submit.prevent="submit">
     <div class="privacy-panel__title">
-      <Icon name="shield" :size="13" />
+      <Icon name="users" :size="13" />
       Teams
     </div>
     <div class="privacy-panel__section">
-      <div class="field__label">Teams</div>
-      <div v-if="teams.length" class="rule__project-checks">
-        <label v-for="t in teams" :key="t.id" class="rule__project-check">
-          <input v-model="teamIds" type="checkbox" :value="t.id" />
-          {{ t.name }}
-        </label>
-      </div>
-      <div class="field__hint">
-        Members of these teams see this project, and so does everyone with access to all projects.
-        <template v-if="teams.length === 0">No teams yet: create one in the Teams tab.</template>
+      <template v-if="teams.length">
+        <div class="field__label">Members of these teams see this project</div>
+        <div class="rule__project-checks">
+          <label v-for="t in teams" :key="t.id" class="rule__project-check">
+            <input v-model="teamIds" type="checkbox" :value="t.id" />
+            {{ t.name }}
+          </label>
+        </div>
+        <div class="field__hint">Everyone with access to all projects sees it too.</div>
+      </template>
+      <div v-else class="field__hint">
+        No teams yet. Create one in the Teams tab, then attach this project to it.
       </div>
     </div>
     <div v-if="error" class="proj-form-error">{{ error }}</div>

@@ -477,7 +477,7 @@ function copyToClipboard(text: string, label: string) {
       <tr>
         <th style="min-width: 180px">User</th>
         <th class="perm-col" title="Two-factor authentication">2FA</th>
-        <th v-if="showAccess" class="perm-col" title="Whether the user sees every project, or only the projects of their teams.">Project access</th>
+        <th v-if="showAccess" class="perm-col perm-col--access" title="Whether the user sees every project, or only the projects of their teams.">Access</th>
         <th class="perm-col">Projects</th>
         <th class="perm-col">Users</th>
         <th class="perm-col">Alerts</th>
@@ -491,7 +491,8 @@ function copyToClipboard(text: string, label: string) {
         <tr :class="{ 'team-row--self': u.id === me?.id }">
           <td>
             <div class="team-member">
-              <span class="mono" style="font-size: 12px">{{ u.email }}</span>
+              <!-- A narrow column wraps a long address before the @, not inside a word. -->
+              <span class="mono team-member__email">{{ u.email.split('@')[0] }}<wbr />@{{ u.email.split('@').slice(1).join('@') }}</span>
               <span v-if="u.name" class="muted" style="font-size: 11px">{{ u.name }}</span>
               <span v-if="u.id === me?.id" class="team-badge">you</span>
             </div>
@@ -499,7 +500,7 @@ function copyToClipboard(text: string, label: string) {
           <td class="perm-col">
             <span v-if="u.mfa_enabled" class="team-badge team-badge--mfa" title="Two-factor authentication enabled">2FA</span>
           </td>
-          <td v-if="showAccess" class="perm-col">
+          <td v-if="showAccess" class="perm-col perm-col--access">
             <select
               class="perm-access"
               :value="u.project_access"
@@ -508,7 +509,7 @@ function copyToClipboard(text: string, label: string) {
               @change="changeAccess(u, $event)"
             >
               <option value="all">All projects</option>
-              <option value="teams">Their teams' projects</option>
+              <option value="teams">Their teams</option>
             </select>
           </td>
           <td class="perm-col">
@@ -667,7 +668,7 @@ function copyToClipboard(text: string, label: string) {
         <tr>
           <th>Email</th>
           <th>Name</th>
-          <th v-if="showAccess">Project access</th>
+          <th v-if="showAccess">Access</th>
           <th>Expires</th>
           <th style="width: 40px" />
         </tr>

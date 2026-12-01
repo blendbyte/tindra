@@ -404,43 +404,67 @@ describe('ProjectsTab', () => {
       mockQueries({ me: reader, projects, teams, 'project-teams': entries })
       const wrapper = mountTab()
       expect(wrapper.find('.proj-teams').exists()).toBe(false)
-      expect(wrapper.find('#proj-team-filter').exists()).toBe(false)
+      expect(wrapper.find('.audit-chip').exists()).toBe(false)
       expect(isEnabled(queryOptions('project-teams'))).toBe(false)
     })
 
     describe('team filter', () => {
+      const chipLabels = (wrapper: VueWrapper) => wrapper.findAll('.audit-chip').map(c => c.text())
+      const pick = (wrapper: VueWrapper, label: string) =>
+        wrapper.findAll('.audit-chip').find(c => c.text() === label)!.trigger('click')
+      const active = (wrapper: VueWrapper) =>
+        wrapper.findAll('.audit-chip').filter(c => c.attributes('aria-pressed') === 'true').map(c => c.text())
+
       it('is offered once a team exists, listing the teams and "No team"', () => {
         mockQueries({ projects, teams, 'project-teams': entries })
-        expect(mountTab().findAll('#proj-team-filter option').map(o => o.text())).toEqual(['All projects', 'Ops', 'Dev', 'No team'])
+        const wrapper = mountTab()
+        expect(chipLabels(wrapper)).toEqual(['All', 'Ops', 'Dev', 'No team'])
+        expect(active(wrapper)).toEqual(['All'])
       })
 
       it('is not offered without teams', () => {
         mockQueries({ projects, teams: [], 'project-teams': entries })
-        expect(mountTab().find('#proj-team-filter').exists()).toBe(false)
+        expect(mountTab().find('.audit-chip').exists()).toBe(false)
       })
 
       it('narrows the list to the projects of a team', async () => {
         mockQueries({ projects, teams, 'project-teams': entries })
         const wrapper = mountTab()
-        await wrapper.find('#proj-team-filter').setValue('g-2')
+        await pick(wrapper, 'Dev')
         expect(names(wrapper)).toEqual(['Bravo', 'Charlie'])
-        await wrapper.find('#proj-team-filter').setValue('g-1')
+        expect(active(wrapper)).toEqual(['Dev'])
+        await pick(wrapper, 'Ops')
         expect(names(wrapper)).toEqual(['Bravo'])
       })
 
       it('narrows the list to the projects without a team', async () => {
         mockQueries({ projects, teams, 'project-teams': entries })
         const wrapper = mountTab()
-        await wrapper.find('#proj-team-filter').setValue('none')
+        await pick(wrapper, 'No team')
         expect(names(wrapper)).toEqual(['Alpha'])
       })
 
-      it('shows every project again on "All projects"', async () => {
+      it('shows every project again on "All"', async () => {
         mockQueries({ projects, teams, 'project-teams': entries })
         const wrapper = mountTab()
-        await wrapper.find('#proj-team-filter').setValue('g-1')
-        await wrapper.find('#proj-team-filter').setValue('')
+        await pick(wrapper, 'Ops')
+        await pick(wrapper, 'All')
         expect(names(wrapper)).toEqual(['Alpha', 'Bravo', 'Charlie'])
+      })
+
+      it('says so when a team has no project yet', async () => {
+        mockQueries({ projects, teams: [...teams, { ...teams[0], id: 'g-3', name: 'Empty' }], 'project-teams': entries })
+        const wrapper = mountTab()
+        await pick(wrapper, 'Empty')
+        expect(names(wrapper)).toEqual([])
+        expect(wrapper.find('.proj-grid').text()).toContain('No projects in this team yet')
+      })
+
+      it('says so when every project has a team', async () => {
+        mockQueries({ projects: projects.slice(1), teams, 'project-teams': entries })
+        const wrapper = mountTab()
+        await pick(wrapper, 'No team')
+        expect(wrapper.find('.proj-grid').text()).toContain('Every project belongs to a team.')
       })
     })
 
@@ -468,10 +492,25 @@ describe('ProjectsTab', () => {
       expect(wrapper.findComponent(ProjectTeamsPanel).exists()).toBe(false)
     })
 
+    it('shows one of the teams and data privacy panels at a time', async () => {
+      mockQueries({ projects, teams, 'project-teams': entries })
+      const wrapper = mount(ProjectsTab, { global: { stubs: { ...stubs, ProjectTeamsPanel: true } } })
+      const alpha = wrapper.findAll('.proj-card').find(c => c.find('.proj-card__name').text() === 'Alpha')!
+      await alpha.find('.proj-card__head').trigger('click')
+      const button = (label: string) => alpha.findAll('button').find(b => b.text() === label)!
+      await button('Data privacy').trigger('click')
+      await button('Teams').trigger('click')
+      expect(wrapper.findComponent(ProjectTeamsPanel).exists()).toBe(true)
+      expect(wrapper.find('.privacy-panel').exists()).toBe(false)
+      await button('Data privacy').trigger('click')
+      expect(wrapper.findComponent(ProjectTeamsPanel).exists()).toBe(false)
+      expect(wrapper.find('.privacy-panel').exists()).toBe(true)
+    })
+
     it('counts a project missing from the teams list as having no team', async () => {
       mockQueries({ projects, teams, 'project-teams': [entry('p2', ['g-1'])] })
       const wrapper = mountTab()
-      await wrapper.find('#proj-team-filter').setValue('none')
+      await wrapper.findAll('.audit-chip').find(c => c.text() === 'No team')!.trigger('click')
       expect(names(wrapper)).toEqual(['Alpha', 'Charlie'])
     })
   })
@@ -481,8 +520,8 @@ describe('ProjectsTab', () => {
       const limited = { ...adminUser, project_access: 'teams', permissions: { ...adminUser.permissions, manage_projects: false } }
       mockQueries({ me: limited, projects: [] })
       const wrapper = mountTab()
-      expect(wrapper.text()).toContain("You don't have access to any projects yet")
-      expect(wrapper.text()).toContain('Ask an admin to add you to a team')
+      expect(wrapper.find('.settings-empty__title').text()).toBe("You don't have access to any projects yet")
+      expect(wrapper.find('.settings-empty__body').text()).toBe('Ask an admin to add you to a team.')
       expect(wrapper.text()).not.toContain('Create project')
     })
   })
