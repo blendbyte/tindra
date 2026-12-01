@@ -146,7 +146,7 @@ test('release binaries consume the frontend artifact from mandatory verification
   expect(consumer.with.name).toBe(producer.with.name)
   expect(consumer.with.path).toBe(producer.with.path)
   expect(release.jobs.binaries.needs).toBe('verify')
-  expect(release.jobs.binaries.if).toBeUndefined()
+  expect(release.jobs.binaries.if).toBe("github.event_name == 'push'")
   expect(release.jobs.binaries['continue-on-error']).toBeUndefined()
 })
 
@@ -184,6 +184,10 @@ test('verification has read-only permissions and dev publishing only runs on mai
   expect(ci.jobs['docker-dev'].if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'")
   expect(ci.jobs['docker-dev'].permissions).toEqual({ contents: 'read', packages: 'write' })
   expect(release.jobs.docker.permissions).toEqual({ contents: 'read', packages: 'write' })
+  // A tag push only drafts the release; the image ships once the release is published.
+  expect(release.on.release.types).toEqual(['published'])
+  expect(release.jobs.docker.if).toBe("github.event_name == 'release'")
+  expect(release.jobs.release.if).toBe("github.event_name == 'push'")
   // id-token and attestations sign the build provenance for the release files.
   expect(release.jobs.release.permissions).toEqual({ contents: 'write', 'id-token': 'write', attestations: 'write' })
   for (const job of Object.values(verify.jobs) as any[]) {
