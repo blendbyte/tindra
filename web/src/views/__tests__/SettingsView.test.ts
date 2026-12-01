@@ -65,6 +65,7 @@ import OverviewTab from '../settings/OverviewTab.vue'
 import TokensTab from '../settings/TokensTab.vue'
 import ProjectsTab from '../settings/ProjectsTab.vue'
 import UsersTab from '../settings/UsersTab.vue'
+import TeamsTab from '../settings/TeamsTab.vue'
 import AlertsTab from '../settings/AlertsTab.vue'
 import AuditTab from '../settings/AuditTab.vue'
 import ProfileTab from '../settings/ProfileTab.vue'
@@ -164,6 +165,7 @@ describe('SettingsView', () => {
       ['tokens', TokensTab],
       ['projects', ProjectsTab],
       ['users', UsersTab],
+      ['teams', TeamsTab],
       ['alerts', AlertsTab],
       ['audit', AuditTab],
       ['profile', ProfileTab],
@@ -171,8 +173,14 @@ describe('SettingsView', () => {
       currentTab = tab
       setupMocks()
       const wrapper = mountView()
-      const all = [OverviewTab, TokensTab, ProjectsTab, UsersTab, AlertsTab, AuditTab, ProfileTab]
+      const all = [OverviewTab, TokensTab, ProjectsTab, UsersTab, TeamsTab, AlertsTab, AuditTab, ProfileTab]
       for (const c of all) expect(wrapper.findComponent(c).exists()).toBe(c === component)
+    })
+
+    it('maps the old groups URL to the teams tab', () => {
+      currentTab = 'groups'
+      setupMocks()
+      expect(mountView().findComponent(TeamsTab).exists()).toBe(true)
     })
 
     it('maps the old team URL to the users tab', () => {

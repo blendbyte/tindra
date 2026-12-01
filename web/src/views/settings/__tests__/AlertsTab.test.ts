@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { ref } from 'vue'
+import { ref, toValue } from 'vue'
 
 const { showToast, invalidateQueries, replaceMock } = vi.hoisted(() => ({
   showToast: vi.fn(),
@@ -1062,5 +1062,17 @@ describe('AlertsTab users query', () => {
     await options.queryFn({ signal: undefined })
     // No project on the open form: a rule for all projects, so users with access to all of them.
     expect(apiFetch).toHaveBeenLastCalledWith('/api/users?access=all', { signal: undefined })
+  })
+
+  it('offers the users who see the projects of the rule being edited', async () => {
+    const rule = { ...baseRule, channel: 'push' as const, webhook_url: null, recipient_ids: ['user-1'], project_ids: ['p1', 'p2'] }
+    mockQueries({ 'alert-rules': [rule] })
+    const wrapper = mountTab()
+    await editRule(wrapper)
+    const options = queryOptions('users')
+    expect(toValue(options.queryKey)).toEqual(['users', 'for', ['p1', 'p2']])
+    vi.mocked(apiFetch).mockResolvedValue([])
+    await options.queryFn({ signal: undefined })
+    expect(apiFetch).toHaveBeenLastCalledWith('/api/users?project_id=p1&project_id=p2', { signal: undefined })
   })
 })

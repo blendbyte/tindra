@@ -425,17 +425,19 @@ type AlertImpact struct {
 // through the preview variants of those operations, which roll the transaction back,
 // and in the audit log afterwards. The pushes were already filtered when they are sent.
 func purgeIneligibleRecipients(ctx context.Context, tx pgx.Tx) (*AlertImpact, error) {
-	impact := &AlertImpact{RemovedRecipients: []RecipientRemoval{}, PausedRules: []PausedRule{}}
+	impact := &AlertImpact{}
 	// Same lock order as saving a rule: the rules, then (through the delete) the
 	// recipients. The rules are only locked against other updates, so the evaluator
 	// can still record firings for them.
-	if _, err := tx.Exec(ctx, `SELECT id FROM alert_rules WHERE id IN (
+	_, err := tx.Exec(ctx, `SELECT id FROM alert_rules WHERE id IN (
 			SELECT r.rule_id FROM alert_rule_recipients r JOIN users u ON u.id = r.user_id
 			WHERE `+recipientCannotSeeItsRule+`)
-		ORDER BY id FOR NO KEY UPDATE`); err != nil {
+		ORDER BY id FOR NO KEY UPDATE`)
+	if err != nil {
 		return nil, fmt.Errorf("lock rules: %w", err)
 	}
-	removed, err := tx.Query(ctx, `
+	// Query reports its own failure through rows as well, so CollectRows returns it.
+	removed, _ := tx.Query(ctx, `
 		WITH gone AS (
 			DELETE FROM alert_rule_recipients r USING users u
 			WHERE u.id = r.user_id AND `+recipientCannotSeeItsRule+`
@@ -443,38 +445,16 @@ func purgeIneligibleRecipients(ctx context.Context, tx pgx.Tx) (*AlertImpact, er
 		SELECT g.user_id, g.user_name, g.rule_id, ar.name
 		FROM gone g JOIN alert_rules ar ON ar.id = g.rule_id
 		ORDER BY ar.name, g.user_name, g.user_id`)
+	impact.RemovedRecipients, err = pgx.CollectRows(removed, pgx.RowToStructByPos[RecipientRemoval])
 	if err != nil {
 		return nil, fmt.Errorf("purge recipients: %w", err)
 	}
-	for removed.Next() {
-		var rr RecipientRemoval
-		if err := removed.Scan(&rr.UserID, &rr.UserName, &rr.RuleID, &rr.RuleName); err != nil {
-			removed.Close()
-			return nil, fmt.Errorf("scan purged recipient: %w", err)
-		}
-		impact.RemovedRecipients = append(impact.RemovedRecipients, rr)
-	}
-	removed.Close()
-	if err := removed.Err(); err != nil {
-		return nil, fmt.Errorf("purge recipients: %w", err)
-	}
-	paused, err := tx.Query(ctx, `UPDATE alert_rules ar SET enabled = FALSE
+	paused, _ := tx.Query(ctx, `UPDATE alert_rules ar SET enabled = FALSE
 		WHERE ar.channel = 'push' AND ar.enabled
 		  AND NOT EXISTS (SELECT 1 FROM alert_rule_recipients rr WHERE rr.rule_id = ar.id)
 		RETURNING ar.id, ar.name`)
+	impact.PausedRules, err = pgx.CollectRows(paused, pgx.RowToStructByPos[PausedRule])
 	if err != nil {
-		return nil, fmt.Errorf("pause push rules without recipients: %w", err)
-	}
-	for paused.Next() {
-		var pr PausedRule
-		if err := paused.Scan(&pr.ID, &pr.Name); err != nil {
-			paused.Close()
-			return nil, fmt.Errorf("scan paused rule: %w", err)
-		}
-		impact.PausedRules = append(impact.PausedRules, pr)
-	}
-	paused.Close()
-	if err := paused.Err(); err != nil {
 		return nil, fmt.Errorf("pause push rules without recipients: %w", err)
 	}
 	return impact, nil

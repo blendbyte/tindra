@@ -49,24 +49,17 @@ func GetProjectAccess(ctx context.Context, pool *pgxpool.Pool, userID, projectAc
 	if projectAccess != AccessTeams {
 		return ProjectAccess{All: true}, nil
 	}
-	rows, err := pool.Query(ctx, `
+	// Query reports its own failure through rows as well, so CollectRows returns it.
+	rows, _ := pool.Query(ctx, `
 		SELECT DISTINCT pt.project_id FROM project_teams pt
 		JOIN team_members m ON m.team_id = pt.team_id
 		WHERE m.user_id = $1
 	`, userID)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return ProjectAccess{}, fmt.Errorf("query accessible projects: %w", err)
 	}
-	defer rows.Close()
-	access := ProjectAccess{IDs: []string{}}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return ProjectAccess{}, fmt.Errorf("scan accessible project: %w", err)
-		}
-		access.IDs = append(access.IDs, id)
-	}
-	return access, rows.Err()
+	return ProjectAccess{IDs: ids}, nil
 }
 
 // Team is a named set of users that projects can be attached to.
@@ -102,20 +95,12 @@ func isForeignKeyViolation(err error) bool {
 
 // ListTeams returns every team with its member ids, ordered by name.
 func ListTeams(ctx context.Context, pool *pgxpool.Pool) ([]*Team, error) {
-	rows, err := pool.Query(ctx, teamSelect+` ORDER BY t.name ASC`)
+	rows, _ := pool.Query(ctx, teamSelect+` ORDER BY t.name ASC`)
+	teams, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*Team, error) { return scanTeam(row) })
 	if err != nil {
 		return nil, fmt.Errorf("query teams: %w", err)
 	}
-	defer rows.Close()
-	teams := []*Team{}
-	for rows.Next() {
-		t, err := scanTeam(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scan team: %w", err)
-		}
-		teams = append(teams, t)
-	}
-	return teams, rows.Err()
+	return teams, nil
 }
 
 // GetTeam returns one team, or nil when it does not exist.
@@ -286,23 +271,18 @@ type ProjectTeamEntry struct {
 // ListProjectTeams returns the teams of every project in one query, for screens that
 // show or filter projects by team.
 func ListProjectTeams(ctx context.Context, pool *pgxpool.Pool) ([]*ProjectTeamEntry, error) {
-	rows, err := pool.Query(ctx, `
+	rows, _ := pool.Query(ctx, `
 		SELECT p.id, COALESCE(ARRAY(SELECT team_id FROM project_teams WHERE project_id = p.id ORDER BY team_id), '{}')
 		FROM projects p ORDER BY p.name ASC
 	`)
+	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*ProjectTeamEntry, error) {
+		var e ProjectTeamEntry
+		return &e, row.Scan(&e.ProjectID, &e.TeamIDs)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("query project teams: %w", err)
 	}
-	defer rows.Close()
-	entries := []*ProjectTeamEntry{}
-	for rows.Next() {
-		var e ProjectTeamEntry
-		if err := rows.Scan(&e.ProjectID, &e.TeamIDs); err != nil {
-			return nil, fmt.Errorf("scan project teams: %w", err)
-		}
-		entries = append(entries, &e)
-	}
-	return entries, rows.Err()
+	return entries, nil
 }
 
 // SetProjectTeams replaces the teams a project belongs to and drops the alert
