@@ -1,15 +1,18 @@
 package api
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -172,8 +175,7 @@ func TestGitHubProviderEmailVerification(t *testing.T) {
 		{"token rejection", `{"id":42}`, `[]`, false, true, 401},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			original := http.DefaultClient
-			http.DefaultClient = &http.Client{Transport: emailVerificationTransport(func(r *http.Request) (*http.Response, error) {
+			client := &http.Client{Transport: emailVerificationTransport(func(r *http.Request) (*http.Response, error) {
 				response := httptest.NewRecorder()
 				response.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
@@ -191,10 +193,9 @@ func TestGitHubProviderEmailVerification(t *testing.T) {
 				}
 				return response.Result(), nil
 			})}
-			t.Cleanup(func() { http.DefaultClient = original })
 			p := newGitHubProvider("id", "secret", "https://app.test")
 			p.cfg.Endpoint.TokenURL = "https://github.test/token"
-			email, sub, verified, err := p.Exchange(t.Context(), "code", "")
+			email, sub, verified, err := p.Exchange(oidc.ClientContext(t.Context(), client), "code", "")
 			if tc.wantErr {
 				require.Error(t, err)
 				return
@@ -209,4 +210,84 @@ func TestGitHubProviderEmailVerification(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A provider that accepts connections but never answers must fail sign-in
+// promptly, and a stalled signing-key refresh must not block sign-ins once the
+// provider answers again.
+func TestOIDCStalledProviderTimesOut(t *testing.T) {
+	original := oauthHTTPClient
+	oauthHTTPClient = &http.Client{Timeout: 200 * time.Millisecond}
+	t.Cleanup(func() { oauthHTTPClient = original })
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	var stalled atomic.Value // the path that does not answer
+	stalled.Store("")
+	release := make(chan struct{})
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == stalled.Load().(string) {
+			select {
+			case <-r.Context().Done():
+			case <-release:
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": srv.URL, "authorization_endpoint": srv.URL + "/authorize", "token_endpoint": srv.URL + "/token", "jwks_uri": srv.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
+		case "/keys":
+			_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]any{"kty": "RSA", "kid": "k1", "alg": "RS256", "use": "sig",
+				"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
+		case "/token":
+			claims, _ := json.Marshal(map[string]any{"iss": srv.URL, "aud": "client", "sub": "user-1", "exp": time.Now().Add(time.Hour).Unix()})
+			input := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"k1"}`)) + "." + base64.RawURLEncoding.EncodeToString(claims)
+			digest := sha256.Sum256([]byte(input))
+			signature, _ := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "access", "token_type": "Bearer", "id_token": input + "." + base64.RawURLEncoding.EncodeToString(signature)})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	// Without a client timeout, stalled handlers would keep srv.Close waiting.
+	t.Cleanup(func() { close(release) })
+
+	// within fails the test instead of hanging when a call never returns.
+	within := func(fn func() error) error {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() { done <- fn() }()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Fatal("call to a stalled provider did not return")
+			return nil
+		}
+	}
+	var p *oidcProvider
+	discover := func() (err error) {
+		p, err = newOIDCProvider(context.Background(), "stall", srv.URL, "client", "secret", "https://app.test")
+		return err
+	}
+	signIn := func() error {
+		_, sub, _, err := p.Exchange(context.Background(), "code", "verifier")
+		if err == nil {
+			require.Equal(t, "user-1", sub)
+		}
+		return err
+	}
+
+	stalled.Store("/.well-known/openid-configuration")
+	require.Error(t, within(discover))
+	stalled.Store("")
+	require.NoError(t, within(discover))
+
+	stalled.Store("/token")
+	require.Error(t, within(signIn))
+	stalled.Store("/keys")
+	require.Error(t, within(signIn))
+	stalled.Store("")
+	require.NoError(t, within(signIn))
 }

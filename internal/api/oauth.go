@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-chi/chi/v5"
@@ -31,6 +32,26 @@ type oauthProvider interface {
 	Exchange(ctx context.Context, code, pkceVerifier string) (email, sub string, emailVerified bool, err error)
 }
 
+// oauthHTTPClient bounds every request to an identity provider. go-oidc and
+// oauth2 otherwise use http.DefaultClient, which never times out, so a
+// provider that holds a connection open without answering would block startup
+// discovery, the token exchange, or a signing-key refresh that every later
+// sign-in waits on.
+var oauthHTTPClient = &http.Client{Timeout: 10 * time.Second}
+
+// oauthClient returns the client the caller set on ctx, or oauthHTTPClient.
+func oauthClient(ctx context.Context) *http.Client {
+	if c, ok := ctx.Value(oauth2.HTTPClient).(*http.Client); ok {
+		return c
+	}
+	return oauthHTTPClient
+}
+
+// oauthContext makes go-oidc and oauth2 use oauthClient(ctx).
+func oauthContext(ctx context.Context) context.Context {
+	return gooidc.ClientContext(ctx, oauthClient(ctx))
+}
+
 // ---- OIDC provider (covers Zitadel, Auth0, Cloudflare Access, Google, Microsoft) ----
 
 type oidcProvider struct {
@@ -40,7 +61,8 @@ type oidcProvider struct {
 }
 
 func newOIDCProvider(ctx context.Context, name, issuer, clientID, clientSecret, redirectBase string) (*oidcProvider, error) {
-	p, err := gooidc.NewProvider(ctx, issuer)
+	// The provider keeps this context's client for its signing-key refreshes.
+	p, err := gooidc.NewProvider(oauthContext(ctx), issuer)
 	if err != nil {
 		return nil, fmt.Errorf("OIDC discovery for %s (%s): %w", name, issuer, err)
 	}
@@ -75,6 +97,7 @@ func (p *oidcProvider) AuthCodeURL(state, pkceVerifier string) string {
 }
 
 func (p *oidcProvider) Exchange(ctx context.Context, code, pkceVerifier string) (string, string, bool, error) {
+	ctx = oauthContext(ctx)
 	token, err := p.cfg.Exchange(ctx, code, oauth2.VerifierOption(pkceVerifier))
 	if err != nil {
 		return "", "", false, fmt.Errorf("exchange: %w", err)
@@ -124,6 +147,7 @@ func (p *githubProvider) AuthCodeURL(state, pkceVerifier string) string {
 }
 
 func (p *githubProvider) Exchange(ctx context.Context, code, _ string) (string, string, bool, error) {
+	ctx = oauthContext(ctx)
 	token, err := p.cfg.Exchange(ctx, code)
 	if err != nil {
 		return "", "", false, fmt.Errorf("exchange: %w", err)
@@ -165,7 +189,7 @@ func githubAPIGet[T any](ctx context.Context, accessToken, url string) (*T, erro
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "Tindra/"+AppVersion+" (+https://tindra.sh)")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := oauthClient(ctx).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("github api: %w", err)
 	}

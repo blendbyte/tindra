@@ -137,11 +137,15 @@ var DefaultHosts = []string{
 	"*.notify.windows.com",
 }
 
+// defaultClient bounds a send whose context has no deadline, such as a test
+// notification from a request, when a push service never answers.
+var defaultClient = &http.Client{Timeout: 10 * time.Second}
+
 // Sender delivers messages with one VAPID identity.
 type Sender struct {
 	Keys    *Keys
-	Subject string // mailto: or https: contact for the push service operator
-	Client  *http.Client
+	Subject string       // mailto: or https: contact for the push service operator
+	Client  *http.Client // nil uses defaultClient
 	// Hosts limits which push services endpoints may point at, in the form
 	// of DefaultHosts. Empty allows any host.
 	Hosts  []string
@@ -264,7 +268,7 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, msg Message) (Resul
 		req.Header.Set("Topic", msg.Topic)
 	}
 
-	client := http.DefaultClient
+	client := defaultClient
 	if s.Client != nil {
 		client = s.Client
 	}

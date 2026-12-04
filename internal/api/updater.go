@@ -38,16 +38,13 @@ func (h *Handle) StartVersionChecker(ctx context.Context) {
 }
 
 func (ro *router) checkLatestVersion(ctx context.Context) {
-	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, updateCheckURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, updateCheckURL, nil)
 	if err != nil {
 		return
 	}
 	req.Header.Set("User-Agent", "Tindra/"+AppVersion)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
 		slog.Debug("version check failed", "err", err)
 		return

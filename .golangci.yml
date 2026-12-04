@@ -5,11 +5,16 @@ linters:
   enable:
     - bodyclose
     - copyloopvar
+    - forbidigo
     - misspell
     - noctx
     - revive
     - unconvert
   settings:
+    forbidigo:
+      forbid:
+        - pattern: ^http\.(DefaultClient|Get|Head|Post|PostForm)$
+          msg: http.DefaultClient never times out; use an http.Client with a Timeout.
     revive:
       rules:
         - name: exported
@@ -19,6 +24,7 @@ linters:
       - path: _test\.go
         linters:
           - bodyclose
+          - forbidigo
           - noctx
           - errcheck
       - linters:
