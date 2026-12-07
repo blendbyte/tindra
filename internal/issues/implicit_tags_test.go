@@ -2,6 +2,7 @@ package issues
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -308,6 +309,32 @@ func TestCapTags_truncatesKeysAndValues(t *testing.T) {
 	}
 	if tags[1] != [2]string{"short", "value"} {
 		t.Errorf("short tags must be unchanged, got %v", tags[1])
+	}
+}
+
+// One event must not write unbounded tag rows. SDK tags come first in the
+// merge, so they win the cap over flooded implicit context tags.
+func TestCapTags_limitsDistinctKeysPerEvent(t *testing.T) {
+	long := strings.Repeat("k", tagMaxLen)
+	explicit := [][2]string{{"release", "first"}, {"release", "second"}, {long + "a", "x"}, {long + "b", "y"}}
+	var implicit [][2]string
+	for i := range maxTagsPerEvent + 50 {
+		implicit = append(implicit, [2]string{fmt.Sprintf("ctx%03d", i), "v"})
+	}
+	tags := capTags(mergeImplicitTags(explicit, implicit))
+
+	if len(tags) != maxTagsPerEvent {
+		t.Fatalf("got %d tags, want %d", len(tags), maxTagsPerEvent)
+	}
+	if tags[0] != [2]string{"release", "first"} {
+		t.Errorf("first value of a repeated key must win, got %v", tags[0])
+	}
+	// Both long keys truncate to the same key, so only the first survives.
+	if tags[1] != [2]string{long, "x"} || tags[2][0] != "ctx000" {
+		t.Errorf("truncated duplicate keys must collapse to the first, got %v %v", tags[1], tags[2])
+	}
+	if last := tags[maxTagsPerEvent-1][0]; last != fmt.Sprintf("ctx%03d", maxTagsPerEvent-3) {
+		t.Errorf("last kept tag: got %q", last)
 	}
 }
 

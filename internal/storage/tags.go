@@ -66,12 +66,15 @@ func InsertEventTags(ctx context.Context, pool *pgxpool.Pool, eventID, issueID, 
 	return nil
 }
 
+// maxIssueTagKeys bounds the tag overview of one issue.
+const maxIssueTagKeys = 100
+
 // GetIssueTags returns aggregated tag distribution across all events for an issue.
-// Returns at most 5 values per key, ordered by frequency.
+// Returns the maxIssueTagKeys keys seen on the most events, with at most 5
+// values per key, ordered by frequency.
 func GetIssueTags(ctx context.Context, pool *pgxpool.Pool, issueID string) ([]TagSummary, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT key, value, cnt, total
-		FROM (
+		WITH t AS (
 			SELECT
 				key,
 				value,
@@ -81,10 +84,14 @@ func GetIssueTags(ctx context.Context, pool *pgxpool.Pool, issueID string) ([]Ta
 			FROM event_tags
 			WHERE issue_id = $1
 			GROUP BY key, value
-		) t
+		), top_keys AS (
+			SELECT key FROM t WHERE rn = 1 ORDER BY total DESC, key LIMIT $2
+		)
+		SELECT key, value, cnt, total
+		FROM t JOIN top_keys USING (key)
 		WHERE rn <= 5
 		ORDER BY key, cnt DESC
-	`, issueID)
+	`, issueID, maxIssueTagKeys)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}

@@ -8,7 +8,10 @@ import (
 	"github.com/ua-parser/uap-go/uaparser"
 )
 
-const tagMaxLen = 200
+const (
+	tagMaxLen       = 200
+	maxTagsPerEvent = 100
+)
 
 // uaParser is initialised once at startup using the bundled ua-parser database,
 // the same one Sentry uses, so browser/OS detection matches Sentry's output.
@@ -169,14 +172,26 @@ func mergeImplicitTags(explicit [][2]string, implicit [][2]string) [][2]string {
 	return explicit
 }
 
-// capTags applies tagMaxLen to every tag key and value. Tags are indexed, so an
-// oversized key or value would otherwise fail the tag insert for the whole event.
+// capTags applies tagMaxLen to every tag key and value and keeps the first
+// maxTagsPerEvent distinct keys. Tags are indexed, so an oversized key or value
+// would otherwise fail the tag insert for the whole event, and an unbounded
+// count would let one event write any number of tag rows.
 func capTags(tags [][2]string) [][2]string {
-	for i := range tags {
-		tags[i][0] = truncateTag(tags[i][0])
-		tags[i][1] = truncateTag(tags[i][1])
+	out := make([][2]string, 0, min(len(tags), maxTagsPerEvent))
+	seen := make(map[string]bool, cap(out))
+	for _, t := range tags {
+		t = [2]string{truncateTag(t[0]), truncateTag(t[1])}
+		// The first value wins, as the insert's ON CONFLICT DO NOTHING would.
+		if seen[t[0]] {
+			continue
+		}
+		if len(out) == maxTagsPerEvent {
+			break
+		}
+		seen[t[0]] = true
+		out = append(out, t)
 	}
-	return tags
+	return out
 }
 
 // truncateTag shortens v to tagMaxLen characters.

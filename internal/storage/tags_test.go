@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"testing"
 	"time"
@@ -243,4 +244,31 @@ func TestGetIssueTags_maxFiveValuesPerKey(t *testing.T) {
 		}
 	}
 	t.Error("expected browser2 summary")
+}
+
+// The overview keeps the 100 keys seen on the most events, not the first 100
+// alphabetically.
+func TestGetIssueTags_limitsKeysByFrequency(t *testing.T) {
+	projectID, issueID, eventID := setupProjectAndIssueForTags(t)
+	ctx := context.Background()
+
+	tags := [][2]string{{"zz-common", "v"}}
+	for i := range 101 {
+		tags = append(tags, [2]string{fmt.Sprintf("k%03d", i), "v"})
+	}
+	require.NoError(t, storage.InsertEventTags(ctx, testPool, eventID, issueID, projectID, tags))
+	var second string
+	require.NoError(t, testPool.QueryRow(ctx,
+		`INSERT INTO events (project_id, timestamp, payload) VALUES ($1, NOW(), '{"level":"error"}'::jsonb) RETURNING id`,
+		projectID,
+	).Scan(&second))
+	require.NoError(t, storage.InsertEventTags(ctx, testPool, second, issueID, projectID, [][2]string{{"zz-common", "v"}}))
+
+	summaries, err := storage.GetIssueTags(ctx, testPool, issueID)
+	require.NoError(t, err)
+	require.Len(t, summaries, 100)
+	require.Equal(t, "k000", summaries[0].Key)
+	require.Equal(t, "k098", summaries[98].Key)
+	require.Equal(t, "zz-common", summaries[99].Key)
+	require.Equal(t, 2, summaries[99].Total)
 }
