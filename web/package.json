@@ -15,11 +15,11 @@
     "lint": "oxlint --deny-warnings"
   },
   "dependencies": {
-    "@tanstack/vue-query": "^5.108.4",
+    "@tanstack/vue-query": "^5.108.7",
     "@tanstack/vue-virtual": "^3.13.58",
-    "cronstrue": "^3.59.0",
+    "cronstrue": "^3.66.0",
     "pinia": "^4.1.0",
-    "shiki": "^4.6.0",
+    "shiki": "^4.6.1",
     "vue": "^3.5.47",
     "vue-router": "^5.6.1"
   },
@@ -33,9 +33,9 @@
     "oxlint": "1.96.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.1"
   },
   "overrides": {
     "glob": "^14.0.3",
