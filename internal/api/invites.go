@@ -48,7 +48,7 @@ func (ro *router) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		if count >= int64(lim) {
+		if count >= lim {
 			http.Error(w, "user limit reached", http.StatusTooManyRequests)
 			return
 		}

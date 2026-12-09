@@ -56,9 +56,9 @@ type router struct {
 	publicURL              string
 	statsAPIKey            string
 	billingURL             string
-	projectLimit           atomic.Int32
-	eventLimit             atomic.Int32
-	userLimit              atomic.Int32
+	projectLimit           atomic.Int64
+	eventLimit             atomic.Int64
+	userLimit              atomic.Int64
 	logRowLimit            int
 	txRowLimit             int
 	evaluator              *alerts.Evaluator
@@ -92,9 +92,9 @@ type Handle struct {
 // SetLimits atomically updates the project, event, and user limits.
 // Safe to call from any goroutine while the server is running.
 func (h *Handle) SetLimits(projectLimit, eventLimit, userLimit int) {
-	h.ro.projectLimit.Store(int32(projectLimit))
-	h.ro.eventLimit.Store(int32(eventLimit))
-	h.ro.userLimit.Store(int32(userLimit))
+	h.ro.projectLimit.Store(int64(projectLimit))
+	h.ro.eventLimit.Store(int64(eventLimit))
+	h.ro.userLimit.Store(int64(userLimit))
 }
 
 // SetRowLimits stores the per-project row caps for logs and transactions.
@@ -172,9 +172,9 @@ func NewRouter(cfg Config) *Handle {
 		trustedProxies:         cfg.TrustedProxies,
 		startedAt:              time.Now().UTC(),
 	}
-	ro.projectLimit.Store(int32(cfg.ProjectLimit))
-	ro.eventLimit.Store(int32(cfg.EventLimit))
-	ro.userLimit.Store(int32(cfg.UserLimit))
+	ro.projectLimit.Store(int64(cfg.ProjectLimit))
+	ro.eventLimit.Store(int64(cfg.EventLimit))
+	ro.userLimit.Store(int64(cfg.UserLimit))
 
 	loginRL := newRateLimiter(cfg.RateLimitLogin, 15*time.Minute)
 	resetRL := newRateLimiter(cfg.RateLimitLogin, 15*time.Minute)

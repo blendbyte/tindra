@@ -173,7 +173,7 @@ func (ro *router) handleEnvelope(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		if count >= int64(lim) {
+		if count >= lim {
 			observe("envelope", "rejected", "event_limit")
 			http.Error(w, "event limit reached", http.StatusTooManyRequests)
 			return

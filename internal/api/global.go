@@ -237,7 +237,7 @@ func (ro *router) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		if count >= int64(lim) {
+		if count >= lim {
 			http.Error(w, "project limit reached", http.StatusTooManyRequests)
 			return
 		}
