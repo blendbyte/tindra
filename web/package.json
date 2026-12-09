@@ -30,7 +30,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
     "happy-dom": "^21.0.4",
-    "oxlint": "1.95.0",
+    "oxlint": "1.96.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
