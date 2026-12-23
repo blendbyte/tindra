@@ -165,7 +165,7 @@ jobs:
           subject-checksums: SHA256SUMS
       # A draft with the assets attached and generated notes to edit by hand
       # before the release is published from GitHub.
-      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           draft: true
           files: |
