@@ -112,6 +112,23 @@ describe('SpanTable (db)', () => {
       expect(rows.length).toBe(2)
     })
 
+    it('lists connections apart from queries, without a share of query time', () => {
+      setupMocks([makeSpan('SELECT 1'), { ...makeSpan('app', 'db.connection'), connection: true, time_pct: null }])
+      const wrapper = mount(SpanTable, { props: { kind: 'db' }, global: { stubs } })
+      const [connections, queries] = wrapper.findAll('tbody')
+      expect(connections.find('th').text()).toBe('Connections')
+      expect(connections.findAll('.perf-table__row')).toHaveLength(1)
+      expect(connections.findAll('td')[5].text()).toBe('–')
+      expect(queries.find('th').text()).toBe('Queries')
+      expect(queries.find('.perf-table__desc').text()).toBe('SELECT 1')
+    })
+
+    it('shows no group headings when there are no connections', () => {
+      setupMocks([makeSpan('SELECT 1')])
+      const wrapper = mount(SpanTable, { props: { kind: 'db' }, global: { stubs } })
+      expect(wrapper.find('tbody th').exists()).toBe(false)
+    })
+
     it('labels the p95 cell so the phone layout can name it without the header', () => {
       setupMocks([makeSpan('SELECT * FROM users')])
       const wrapper = mount(SpanTable, { props: { kind: 'db' }, global: { stubs } })

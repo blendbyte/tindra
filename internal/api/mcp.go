@@ -471,7 +471,7 @@ func mcpToolList() []map[string]any {
 		},
 		{
 			"name":        "list_span_summaries",
-			"description": "Lists aggregated span performance data grouped by operation. Use type=db for database queries, type=cache for cache ops, type=jobs for background jobs.",
+			"description": "Lists aggregated span performance data grouped by operation. Use type=db for database queries (rows with connection=true are time spent opening connections), type=cache for cache ops, type=jobs for background jobs.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{

@@ -32,6 +32,7 @@ const mockRow: SpanSummary = {
   p50: 20,
   p95: 100,
   total_ms: 5000,
+  connection: false,
   time_pct: 30,
   error_rate: 5.0,
 }

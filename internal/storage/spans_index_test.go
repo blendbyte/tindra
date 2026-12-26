@@ -101,6 +101,10 @@ func TestSpanPageQueriesUseCategoryIndexes(t *testing.T) {
 		{"summaries db", "spans_db_start", summaries("db")},
 		{"summaries cache", "spans_cache_start", summaries("cache")},
 		{"summaries job", "spans_job_start", summaries("job")},
+		{"timeseries db", "spans_db_start", func(ps []string) error {
+			_, err := storage.GetSpanTimeseries(ctx, traced, "db", ps, 24, "", "")
+			return err
+		}},
 		{"timeseries cache", "spans_cache_start", func(ps []string) error {
 			_, err := storage.GetSpanTimeseries(ctx, traced, "cache", ps, 24, "", "")
 			return err

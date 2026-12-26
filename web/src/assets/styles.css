@@ -7149,6 +7149,15 @@ select.field__input {
   padding: 10px 16px;
 }
 
+.perf-table .perf-table__group th {
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
 .perf-table td {
   padding: 10px 16px;
   color: var(--text-2);
@@ -7181,7 +7190,10 @@ select.field__input {
 @media (max-width: 640px) {
   .perf-table--spans { display: block; width: 100%; min-width: 0; }
   .perf-table--spans thead { display: none; }
-  .perf-table--spans tbody { display: block; }
+  .perf-table--spans tbody,
+  .perf-table--spans .perf-table__group,
+  .perf-table--spans .perf-table__group th { display: block; }
+  .perf-table--spans .perf-table__group th { padding: 8px 12px; }
   .perf-table--spans .perf-table__row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

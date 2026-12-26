@@ -18,7 +18,8 @@ type SpanSummary struct {
 	P50         float64  `json:"p50"`
 	P95         float64  `json:"p95"`
 	TotalMs     int64    `json:"total_ms"`
-	TimePct     float64  `json:"time_pct"`
+	Connection  bool     `json:"connection"` // opened a database connection, ran no query
+	TimePct     *float64 `json:"time_pct"`   // share of the category's time; nil for connections
 	ErrorRate   float64  `json:"error_rate"`
 	MissRate    *float64 `json:"miss_rate,omitempty"`
 }
@@ -82,6 +83,13 @@ func IsConnectionSpan(op, description string) bool {
 	return op == "db.connection" || op == "db" && slices.Contains(connectionDescriptions, description)
 }
 
+// connectionSpanFilter is IsConnectionSpan in SQL. It is never NULL, so it can
+// be negated.
+func connectionSpanFilter(args []any) ([]any, string) {
+	args = append(args, connectionDescriptions)
+	return args, fmt.Sprintf("(s.op = 'db.connection' OR (s.op = 'db' AND COALESCE(s.description, '') = ANY($%d::text[])))", len(args))
+}
+
 // spanProjectScope adds the project condition. Without a project filter it
 // lists every project, so the leading project_id column of the category
 // indexes is one index range per project on any Postgres version; before 18
@@ -118,6 +126,8 @@ func GetSpanSummaries(ctx context.Context, pool *pgxpool.Pool, category string, 
 		where += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM transactions parent WHERE parent.id = s.transaction_id AND parent.project_id = s.project_id AND parent.user_identity = $%d)", len(args))
 	}
 
+	args, isConnection := connectionSpanFilter(args)
+
 	missRateExpr := `NULL`
 	if category == "cache" {
 		missRateExpr = `
@@ -140,22 +150,23 @@ func GetSpanSummaries(ctx context.Context, pool *pgxpool.Pool, category string, 
 			COALESCE(PERCENTILE_CONT(0.5)  WITHIN GROUP (ORDER BY s.duration_ms), 0) AS p50,
 			COALESCE(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY s.duration_ms), 0) AS p95,
 			SUM(s.duration_ms) AS total_ms,
-			COALESCE(ROUND(
-				SUM(s.duration_ms) * 100.0 / NULLIF(SUM(SUM(s.duration_ms)) OVER (), 0),
+			%[1]s AS connection,
+			CASE WHEN NOT %[1]s THEN COALESCE(ROUND(
+				SUM(s.duration_ms) * 100.0 / NULLIF(SUM(SUM(s.duration_ms)) FILTER (WHERE NOT %[1]s) OVER (), 0),
 				1
-			), 0) AS time_pct,
+			), 0) END AS time_pct,
 			ROUND(
 				COUNT(*) FILTER (WHERE s.status IN ('internal_error', 'unavailable', 'data_loss', 'unknown_error', 'deadline_exceeded')) * 100.0
 				/ NULLIF(COUNT(*), 0),
 				2
 			) AS error_rate,
-			%s AS miss_rate
+			%[2]s AS miss_rate
 		FROM spans s
-		%s
+		%[3]s
 		GROUP BY s.op, s.description
 		ORDER BY total_ms DESC
 		LIMIT 200
-	`, missRateExpr, where)
+	`, isConnection, missRateExpr, where)
 
 	rows, err := pool.Query(ctx, q, args...)
 	if err != nil {
@@ -168,7 +179,7 @@ func GetSpanSummaries(ctx context.Context, pool *pgxpool.Pool, category string, 
 		var s SpanSummary
 		if err := rows.Scan(
 			&s.Op, &s.Description, &s.SampleCount, &s.Rate,
-			&s.P50, &s.P95, &s.TotalMs, &s.TimePct, &s.ErrorRate, &s.MissRate,
+			&s.P50, &s.P95, &s.TotalMs, &s.Connection, &s.TimePct, &s.ErrorRate, &s.MissRate,
 		); err != nil {
 			return nil, fmt.Errorf("scan: %w", err)
 		}
@@ -216,6 +227,10 @@ func GetSpanTimeseries(ctx context.Context, pool *pgxpool.Pool, category string,
 		args = append(args, userIdentity[0])
 		where += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM transactions parent WHERE parent.id = s.transaction_id AND parent.project_id = s.project_id AND parent.user_identity = $%d)", len(args))
 	}
+
+	// The chart counts queries, and opening a connection is not one.
+	args, isConnection := connectionSpanFilter(args)
+	where += " AND NOT " + isConnection
 
 	q := fmt.Sprintf(`
 		SELECT
