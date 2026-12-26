@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,6 +66,20 @@ func spanCategory(op string) string {
 		return "job"
 	}
 	return ""
+}
+
+// connectionDescriptions are the names Sentry SDKs give the plain "db" spans
+// that open a database connection (Python and Node). .NET uses its own op,
+// db.connection.
+var connectionDescriptions = []string{
+	"connect", "pg.connect", "pg-pool.connect",
+	"mysql2.connect", "mysql2.pool.connect", "redis-connect",
+}
+
+// IsConnectionSpan reports whether a span opened a database connection rather
+// than running a query.
+func IsConnectionSpan(op, description string) bool {
+	return op == "db.connection" || op == "db" && slices.Contains(connectionDescriptions, description)
 }
 
 // spanProjectScope adds the project condition. Without a project filter it
