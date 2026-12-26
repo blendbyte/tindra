@@ -600,7 +600,8 @@ export interface SpanSummary {
   p50: number
   p95: number
   total_ms: number
-  time_pct: number
+  connection: boolean
+  time_pct: number | null
   error_rate: number
   miss_rate?: number | null
 }

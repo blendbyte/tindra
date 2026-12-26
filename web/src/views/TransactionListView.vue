@@ -163,6 +163,11 @@ function resetPagination() {
 }
 watch([traceParams, () => investigation.anchor], resetPagination, { flush: 'sync' })
 onUnmounted(resetPagination)
+
+watch([releaseFilter, userMode], () => {
+  investigation.pageFilterCount = releaseFilter.value !== 'All' && !userMode.value ? 1 : 0
+}, { immediate: true })
+onUnmounted(() => { investigation.pageFilterCount = 0 })
 const traces = computed(() => [...(tracePage.value?.transactions ?? []), ...extraTraces.value])
 const tracesHasMore = computed(() => extraTraces.value.length === 0
   ? !!(tracePage.value?.next_cursor_id && tracePage.value?.next_cursor_time)

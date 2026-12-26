@@ -33,6 +33,7 @@ function makeSummary(overrides: Partial<SpanSummary> = {}): SpanSummary {
     p50: 10,
     p95: 50,
     total_ms: 1000,
+    connection: false,
     time_pct: 20,
     error_rate: 0,
     ...overrides,

@@ -148,14 +148,18 @@ test('keeps investigation context through navigation, reload, and profile sample
     await expect(page.locator('.filterbar')).toHaveCount(0)
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 844 })
+      // On phones the page's own search and Release filter sit behind the Filters toggle too.
+      const phone = width <= 640
+      if (phone) await bar.getByRole('button', { name: /^Filters/ }).click()
+      const actions = (phone ? bar : page.locator('.perf-subnav')).locator('.perf-subnav__actions')
+      if (['queries', 'caches', 'jobs'].includes(view)) {
+        await expect(actions.locator('input')).toBeVisible()
+        await actions.locator('input').fill('test')
+      }
+      if (view === 'transactions') await expect(actions.getByRole('button', { name: /Release:/ })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       const nav = await page.locator('.perf-subnav').boundingBox()
       expect(nav!.height).toBeLessThanOrEqual(44)
-      if (['queries', 'caches', 'jobs'].includes(view)) {
-        await expect(page.locator('.perf-subnav input')).toBeVisible()
-        await page.locator('.perf-subnav input').fill('test')
-      }
-      if (view === 'transactions') await expect(page.locator('.perf-subnav').getByRole('button', { name: /Release:/ })).toBeVisible()
       if (width === 1280 && ['transactions', 'browser'].includes(view)) await page.screenshot({ path: testInfo.outputPath(`performance-${view}.png`) })
     }
   }

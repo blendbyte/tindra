@@ -250,6 +250,51 @@ func TestN1Detector_ignoresNonDbOps(t *testing.T) {
 	}
 }
 
+// Opening connections and controlling transactions repeats without any query
+// being repeated. Statements that only look similar must still be reported.
+func TestN1Detector_ignoresConnectionsAndTransactionControl(t *testing.T) {
+	cases := []struct {
+		op, description string
+		issues          int
+	}{
+		{"db.connection", "app", 0},
+		{"db", "connect", 0},
+		{"db", "pg-pool.connect", 0},
+		{"db.sql.transaction.begin", "BEGIN TRANSACTION", 0},
+		{"db", "BEGIN ISOLATION LEVEL READ COMMITTED", 0},
+		{"db.query", "begin;", 0},
+		{"db.query", "START TRANSACTION", 0},
+		{"db", "COMMIT", 0},
+		{"db.query", "ROLLBACK TO SAVEPOINT trans2", 0},
+		{"db.query", "SAVEPOINT trans2", 0},
+		{"db.query", "RELEASE SAVEPOINT trans2", 0},
+
+		{"db.query", "connect", 1},
+		{"db.query", "BEGIN update_stock(1); END;", 1},
+		{"db.query", "SELECT * FROM commits WHERE id = 1", 1},
+	}
+	for _, c := range cases {
+		t.Run(c.op+" "+c.description, func(t *testing.T) {
+			truncateForN1(t)
+			txID := insertTestTransaction(t, "GET /api/orders")
+			spans := dbSpans(c.description, 6, 20)
+			for i := range spans {
+				spans[i].Op = c.op
+			}
+			tx := ingest.BufferedTransaction{ProjectID: testProject.ID, Transaction: "GET /api/orders", Spans: spans}
+			issues.NewN1Detector(testPool).ProcessBatch(context.Background(), testPool, []ingest.BufferedTransaction{tx}, []string{txID})
+
+			list, err := storage.ListIssues(context.Background(), testPool, storage.IssueFilter{ProjectIDs: []string{testProject.ID}, Limit: 10})
+			if err != nil {
+				t.Fatalf("list issues: %v", err)
+			}
+			if len(list) != c.issues {
+				t.Errorf("got %d issues, want %d", len(list), c.issues)
+			}
+		})
+	}
+}
+
 func TestN1Detector_ignoresEmptyDescription(t *testing.T) {
 	truncateForN1(t)
 

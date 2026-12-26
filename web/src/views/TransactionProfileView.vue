@@ -292,7 +292,7 @@ function projectName(projectId: string) {
       </div>
 
       <!-- Samples error -->
-      <div v-if="isSamplesError" class="txerror" style="margin: 12px 24px">
+      <div v-if="isSamplesError" class="txerror">
         <Icon name="alert-triangle" :size="14" class="txerror__icon" />
         Failed to load samples.
         <button class="btn btn--ghost" @click="refetchSamples()">Retry</button>
@@ -342,7 +342,7 @@ function projectName(projectId: string) {
               />
               <span class="tx-sample-dur__val">{{ formatDuration(s.duration_ms) }}</span>
             </span>
-            <span><span class="tx-status" :class="`tx-status--${spanStatusTone(s.status)}`">{{ spanStatusLabel(s.status) }}</span></span>
+            <span class="tx-status" :class="`tx-status--${spanStatusTone(s.status)}`">{{ spanStatusLabel(s.status) }}</span>
             <span class="tx-sample-row__project" :title="projectName(s.project_id)">{{ projectName(s.project_id) }}</span>
             <span class="tx-sample-row__trace" :title="s.trace_id || s.id">{{ s.trace_id || s.id }}</span>
           </div>
