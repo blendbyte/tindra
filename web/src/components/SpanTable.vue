@@ -124,7 +124,7 @@ const groups = computed(() => {
             <tr v-if="group.label" class="perf-table__group">
               <th scope="rowgroup" :colspan="showMissRate ? 8 : 7">{{ group.label }}</th>
             </tr>
-            <tr v-for="row in group.rows" :key="`${row.op}:${row.description}`" class="perf-table__row perf-table__row--clickable" v-clickable @click="selectedRow = row">
+            <tr v-for="row in group.rows" :key="`${row.op}:${row.description}`" class="perf-table__row perf-table__row--clickable" :class="{ 'perf-table__row--connection': row.connection }" v-clickable @click="selectedRow = row">
               <td class="perf-table__desc"><span class="mono" style="font-size: var(--text-sm); color: var(--text-1)">{{ row.description }}</span></td>
               <td><span class="optag" :class="`optag--${row.op.split('.')[0]}`">{{ row.op }}</span></td>
               <td class="perf-table__num">{{ formatRate(row.rate) }}</td>
