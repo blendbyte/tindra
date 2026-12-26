@@ -1,4 +1,4 @@
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useProjectsStore } from '@/stores/projects'
 import { usePerformanceStore } from '@/stores/performance'
@@ -78,6 +78,8 @@ export function useSpanTable(config: {
 
   const search = ref('')
   watch(spanParams, () => { search.value = '' })
+  watch(search, q => { investigation.pageFilterCount = q.trim() ? 1 : 0 })
+  onUnmounted(() => { investigation.pageFilterCount = 0 })
 
   const filtered = computed(() => {
     const q = search.value.trim().toLowerCase()

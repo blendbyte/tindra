@@ -28,6 +28,7 @@ export type SpanTableKind = keyof typeof KINDS
 </script>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { vClickable } from '@/directives/clickable'
 import { useSpanTable } from '@/composables/useSpanTable'
 import { formatDuration, formatRate, formatPct } from '@/utils/formatters'
@@ -44,6 +45,15 @@ const showMissRate = props.kind === 'cache'
 
 const { perf, hours, timeseries, isLoading, isError, refetch, sortCol, toggleSort, sortIcon, filtered, noData, search, selectedRow } =
   useSpanTable({ endpoint: config.endpoint, queryKeyPrefix: config.queryKeyPrefix, nullableCols: showMissRate ? ['miss_rate'] : [] })
+
+// Opening a connection is not a query, so connections are listed apart. They
+// come first because the few there are would be lost below the queries.
+const groups = computed(() => {
+  const connections = filtered.value.filter(row => row.connection)
+  if (connections.length === 0) return [{ label: '', rows: filtered.value }]
+  const rest = filtered.value.filter(row => !row.connection)
+  return [{ label: 'Connections', rows: connections }, { label: config.chartLabel, rows: rest }].filter(group => group.rows.length > 0)
+})
 </script>
 
 
@@ -98,27 +108,31 @@ const { perf, hours, timeseries, isLoading, isError, refetch, sortCol, toggleSor
               <th class="perf-table__num"><button class="col-sort" :class="{ 'col-sort--active': sortCol === 'error_rate' }" @click="toggleSort('error_rate')">Error % <em class="col-sort__icon">{{ sortIcon('error_rate') }}</em></button></th>
             </tr>
           </thead>
-          <tbody>
-            <template v-if="isLoading">
-              <tr v-for="i in 8" :key="i" class="perf-table__skel-row">
-                <td><span class="skel" style="width: 60%; height: 10px; display: inline-block" /></td>
-                <td><span class="skel" style="width: 50px; height: 10px; display: inline-block" /></td>
-                <td><span class="skel" style="width: 40px; height: 10px; display: inline-block" /></td>
-                <td><span class="skel" style="width: 40px; height: 10px; display: inline-block" /></td>
-                <td><span class="skel" style="width: 40px; height: 10px; display: inline-block" /></td>
-                <td><span class="skel" style="width: 60px; height: 10px; display: inline-block" /></td>
-                <td v-if="showMissRate"><span class="skel" style="width: 40px; height: 10px; display: inline-block" /></td>
-                <td><span class="skel" style="width: 30px; height: 10px; display: inline-block" /></td>
-              </tr>
-            </template>
-            <tr v-for="row in filtered" :key="`${row.op}:${row.description}`" class="perf-table__row perf-table__row--clickable" v-clickable @click="selectedRow = row">
+          <tbody v-if="isLoading">
+            <tr v-for="i in 8" :key="i" class="perf-table__skel-row">
+              <td><span class="skel" style="width: 60%; height: 10px; display: inline-block" /></td>
+              <td><span class="skel" style="width: 50px; height: 10px; display: inline-block" /></td>
+              <td><span class="skel" style="width: 40px; height: 10px; display: inline-block" /></td>
+              <td><span class="skel" style="width: 40px; height: 10px; display: inline-block" /></td>
+              <td><span class="skel" style="width: 40px; height: 10px; display: inline-block" /></td>
+              <td><span class="skel" style="width: 60px; height: 10px; display: inline-block" /></td>
+              <td v-if="showMissRate"><span class="skel" style="width: 40px; height: 10px; display: inline-block" /></td>
+              <td><span class="skel" style="width: 30px; height: 10px; display: inline-block" /></td>
+            </tr>
+          </tbody>
+          <tbody v-for="group in groups" :key="group.label" :aria-label="group.label || undefined">
+            <tr v-if="group.label" class="perf-table__group">
+              <th scope="rowgroup" :colspan="showMissRate ? 8 : 7">{{ group.label }}</th>
+            </tr>
+            <tr v-for="row in group.rows" :key="`${row.op}:${row.description}`" class="perf-table__row perf-table__row--clickable" :class="{ 'perf-table__row--connection': row.connection }" v-clickable @click="selectedRow = row">
               <td class="perf-table__desc"><span class="mono" style="font-size: var(--text-sm); color: var(--text-1)">{{ row.description }}</span></td>
               <td><span class="optag" :class="`optag--${row.op.split('.')[0]}`">{{ row.op }}</span></td>
               <td class="perf-table__num">{{ formatRate(row.rate) }}</td>
               <td class="perf-table__num">{{ formatDuration(row.p50) }}</td>
               <td class="perf-table__num" data-label="p95">{{ formatDuration(row.p95) }}</td>
               <td class="perf-table__num">
-                <div class="perf-timepct">
+                <template v-if="row.time_pct == null">–</template>
+                <div v-else class="perf-timepct">
                   <div class="perf-timepct__bar"><div class="perf-timepct__fill" :style="{ width: `${Math.min(row.time_pct, 100)}%` }" /></div>
                   <span>{{ formatPct(row.time_pct) }}</span>
                 </div>
@@ -128,7 +142,9 @@ const { perf, hours, timeseries, isLoading, isError, refetch, sortCol, toggleSor
               </td>
               <td class="perf-table__num" :class="failureClass(row.error_rate / 100)">{{ formatPct(row.error_rate) }}</td>
             </tr>
-            <tr v-if="!isLoading && filtered.length === 0 && search">
+          </tbody>
+          <tbody v-if="!isLoading && filtered.length === 0 && search">
+            <tr>
               <td :colspan="showMissRate ? 8 : 7" style="padding: 24px; text-align: center; color: var(--text-3); font-size: var(--text-sm)">No {{ config.noun }} match "{{ search }}"</td>
             </tr>
           </tbody>

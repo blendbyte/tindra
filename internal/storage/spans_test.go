@@ -90,6 +90,37 @@ func TestGetSpanSummaries_basicAggregation(t *testing.T) {
 	}
 }
 
+// Connections are listed on the database page but are not queries: the chart
+// leaves them out and Time % is each query's share of query time alone.
+func TestSpanPagesSeparateConnectionsFromQueries(t *testing.T) {
+	p := setupProjectForSpans(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Add(-time.Minute)
+	tx := seedTransaction(t, p.ID, "/api/connect", 500, now)
+	seedSpan(t, tx.ID, "c1", "db.connection", "app", 80, now)
+	seedSpan(t, tx.ID, "c2", "db", "pg.connect", 120, now)
+	seedSpan(t, tx.ID, "q1", "db", "SELECT 1", 30, now)
+	seedSpan(t, tx.ID, "q2", "db.query", "SELECT 2", 10, now)
+	seedSpan(t, tx.ID, "q3", "db.transaction", "", 0, now) // stored with a NULL description
+
+	summaries, err := storage.GetSpanSummaries(ctx, testPool, "db", []string{p.ID}, 24, "", "")
+	require.NoError(t, err)
+	shares := map[string]*float64{}
+	for _, s := range summaries {
+		require.Equal(t, s.TimePct == nil, s.Connection, s.Description)
+		shares[s.Description] = s.TimePct
+	}
+	share := func(v float64) *float64 { return &v }
+	require.Equal(t, map[string]*float64{
+		"app": nil, "pg.connect": nil, "SELECT 1": share(75), "SELECT 2": share(25), "": share(0),
+	}, shares)
+
+	ts, err := storage.GetSpanTimeseries(ctx, testPool, "db", []string{p.ID}, 24, "", "")
+	require.NoError(t, err)
+	require.Len(t, ts.Buckets, 1)
+	require.EqualValues(t, 3, ts.Buckets[0].Count)
+}
+
 // TestGetSpanSummaries_categoryFilter verifies the op-prefix filter (db vs cache).
 func TestGetSpanSummaries_categoryFilter(t *testing.T) {
 	p := setupProjectForSpans(t)

@@ -33,6 +33,12 @@ var (
 	reWhitespace = regexp.MustCompile(`\s+`)
 )
 
+// reTransactionControl matches normalized statements that only open or close a
+// transaction. BEGIN needs an exact form because it also opens PL/SQL and T-SQL
+// blocks, which can run queries.
+var reTransactionControl = regexp.MustCompile(
+	`^(?:begin(?: (?:transaction|tran|work|isolation|read|deferred|immediate|exclusive)\b.*)?;?|(?:start transaction|commit|rollback|savepoint|release)\b.*)$`)
+
 func normalizeSQL(s string) string {
 	s = reSQLString.ReplaceAllString(s, "?")
 	s = reSQLNumber.ReplaceAllStringFunc(s, func(m string) string {
@@ -85,7 +91,7 @@ func (d *N1Detector) detectTx(ctx context.Context, tx ingest.BufferedTransaction
 			continue
 		}
 		desc := strings.TrimSpace(sp.Description)
-		if desc == "" {
+		if desc == "" || storage.IsConnectionSpan(sp.Op, desc) {
 			continue
 		}
 		key, exists := normalized[desc]
@@ -111,6 +117,9 @@ func (d *N1Detector) detectTx(ctx context.Context, tx ingest.BufferedTransaction
 			continue
 		}
 		if g.totalMs < n1MinTotalMs {
+			continue
+		}
+		if reTransactionControl.MatchString(key) {
 			continue
 		}
 

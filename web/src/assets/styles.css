@@ -2881,10 +2881,14 @@ input.row-check {
     row-gap: 4px;
     column-gap: 12px;
     height: auto;
-    padding: 10px 12px;
+    padding: 10px 16px;
   }
   .tx-list:not(.tx-list--pageload) > .txrow > * { display: none; }
   .tx-list:not(.tx-list--pageload) > .txrow--header { padding-block: 0; height: 32px; row-gap: 0; }
+  /* Headings sit on the same edges as the names and figures below them. */
+  .tx-list > .txrow--header > .col-sort { text-align: left; }
+  .tx-list > .txrow--header .col-sort__icon:empty { display: none; }
+  .data-list-scroll + .list-footer { padding-inline: 16px; }
 
   /* Summary rows: 1 op, 2 name, 3 project, 7 p95, 9 error rate. */
   .tx-list:not(.tx-list--trace):not(.tx-list--pageload) > .txrow > :nth-child(2) { display: block; grid-area: 1 / 1; }
@@ -2934,6 +2938,9 @@ input.row-check {
   scrollbar-width: none;
 }
 .optabs::-webkit-scrollbar { display: none; }
+@media (max-width: 640px) {
+  .optabs { padding: 0 16px; }
+}
 
 .optab {
   display: inline-flex;
@@ -3065,7 +3072,7 @@ input.row-check {
 .perf-change__delta strong { color: var(--text-1); font-weight: 600; }
 
 @media (max-width: 640px) {
-  .perf-attention { padding: 16px 12px 12px; }
+  .perf-attention { padding: 16px 16px 12px; }
   .perf-change { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
   .perf-change__chip { grid-area: 1 / 1; }
   .perf-change__delta { grid-area: 1 / 2; }
@@ -3207,8 +3214,20 @@ input.row-check {
   font-size: var(--text-sm);
   color: var(--text-2);
 }
+.tx-samples > .txerror { margin-inline: 24px; }
 .txerror__icon { color: var(--danger); flex-shrink: 0; }
 .txerror .btn { margin-left: auto; }
+
+/* Phones: the whole transaction profile keeps the 16px margin of its stats and
+   charts. Other detail pages keep the breadcrumb's 12px, which their content
+   shares. */
+@media (max-width: 640px) {
+  .page:has(> .tx-samples) > .detail-breadcrumb,
+  .tx-samples__head,
+  .tx-samples__empty,
+  .tx-sample-row { padding-inline: 16px; }
+  .tx-samples > .txerror { margin-inline: 16px; }
+}
 
 .txstats {
   display: flex;
@@ -6816,7 +6835,7 @@ select.field__input {
   /* Keep every transaction field available through the list's own scroller. */
   .tx-list { column-gap: 10px; }
   .txrow {
-    padding: 0 12px;
+    padding: 0 16px;
     gap: 10px;
   }
 
@@ -6835,7 +6854,7 @@ select.field__input {
   /* Stats strip: scroll horizontally so values never wrap */
   .txstats { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .txstats::-webkit-scrollbar { display: none; }
-  .txstat { flex: 0 0 auto; min-width: 100px; padding: 10px 12px; }
+  .txstat { flex: 0 0 auto; min-width: 100px; padding: 10px 16px; }
   .txstat__value { font-size: var(--text-base); white-space: nowrap; }
 
   /* Empty state card: respect viewport width */
@@ -7105,6 +7124,8 @@ select.field__input {
   overflow-x: auto;
   border-top: 1px solid var(--border);
 }
+/* The charts already end in a border. */
+.txcharts + .perf-table-wrap { border-top: none; }
 
 .perf-table {
   width: 100%;
@@ -7149,6 +7170,15 @@ select.field__input {
   padding: 10px 16px;
 }
 
+.perf-table .perf-table__group th {
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
 .perf-table td {
   padding: 10px 16px;
   color: var(--text-2);
@@ -7177,20 +7207,23 @@ select.field__input {
 
 /* Phones: each span is its statement over two lines, with its p95 beside it
    and its operation and share of time beneath, instead of a wide table
-   scrolled sideways past every number. */
+   scrolled sideways past every number. A connection has no share of query
+   time, so it shows how often it was opened. */
 @media (max-width: 640px) {
-  .perf-table--spans { display: block; width: 100%; min-width: 0; }
+  .perf-table--spans { width: 100%; min-width: 0; }
+  .perf-table--spans,
+  .perf-table--spans :is(tbody, tr, th, td) { display: block; }
   .perf-table--spans thead { display: none; }
-  .perf-table--spans tbody { display: block; }
-  .perf-table--spans .perf-table__row {
+  .perf-table--spans :is(.perf-table__row, .perf-table__skel-row) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 12px;
-    row-gap: 4px;
-    padding: 10px 12px;
+    column-gap: 16px;
+    row-gap: 6px;
+    padding: 10px 16px;
   }
-  .perf-table--spans .perf-table__row > td { display: none; padding: 0; }
-  .perf-table--spans .perf-table__row > td:nth-child(1) { display: block; grid-area: 1 / 1; min-width: 0; max-width: none; }
+  .perf-table--spans .perf-table__skel-row { border-bottom: 1px solid var(--border-soft); }
+  .perf-table--spans :is(.perf-table__row, .perf-table__skel-row) > td { display: none; padding: 0; border-bottom: none; background: none; }
+  .perf-table--spans :is(.perf-table__row, .perf-table__skel-row) > td:nth-child(1) { display: block; grid-area: 1 / 1; min-width: 0; max-width: none; }
   .perf-table--spans .perf-table__row > td:nth-child(1) .mono {
     white-space: normal;
     display: -webkit-box;
@@ -7198,10 +7231,11 @@ select.field__input {
     -webkit-box-orient: vertical;
     overflow-wrap: anywhere;
   }
-  .perf-table--spans .perf-table__row > td:nth-child(5) { display: block; grid-area: 1 / 2; }
-  .perf-table--spans .perf-table__row > td:nth-child(5)::before { content: attr(data-label) ' '; color: var(--text-3); font-family: var(--sans); }
-  .perf-table--spans .perf-table__row > td:nth-child(2) { display: block; grid-area: 2 / 1; }
-  .perf-table--spans .perf-table__row > td:nth-child(6) { display: block; grid-area: 2 / 2; }
+  .perf-table--spans :is(.perf-table__row, .perf-table__skel-row) > td:nth-child(5) { display: block; grid-area: 1 / 2; justify-self: end; }
+  .perf-table--spans .perf-table__row > td:nth-child(5)::before { content: attr(data-label); margin-right: 6px; color: var(--text-3); font-family: var(--ui); }
+  .perf-table--spans :is(.perf-table__row, .perf-table__skel-row) > td:nth-child(2) { display: flex; grid-area: 2 / 1; align-items: center; }
+  .perf-table--spans :is(.perf-table__row:not(.perf-table__row--connection), .perf-table__skel-row) > td:nth-child(6),
+  .perf-table--spans .perf-table__row--connection > td:nth-child(3) { display: block; grid-area: 2 / 2; align-self: center; justify-self: end; }
 }
 
 .perf-table__num {
@@ -7238,6 +7272,8 @@ th.perf-table__num { font-family: var(--ui); }
   border-radius: 2px;
   min-width: 1px;
 }
+/* One width for every figure, so the bars line up down the column. */
+.perf-timepct__bar + span { min-width: 5ch; }
 
 /* Span samples panel */
 .samples-backdrop {
@@ -7644,6 +7680,10 @@ th.perf-table__num { font-family: var(--ui); }
 /* Phones: inside the shared Filters panel the chips take the first row, and
    search and Export share the next instead of each taking a row. */
 @media (max-width: 640px) {
+  .investigation-bar .perf-subnav__actions { padding-left: 0; }
+  .investigation-bar .perf-subnav__actions .filterbar__search { width: 100%; }
+  .txchart-panel { padding-inline: 16px; }
+
   /* Chips fill the first row; search and Export share the next. */
   .filterbar--shared .filterbar__spacer { display: none; }
   .filterbar--shared .filterbar__search { flex: 1 1 150px; order: 10; }
