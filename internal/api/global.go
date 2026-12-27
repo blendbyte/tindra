@@ -264,10 +264,11 @@ func (ro *router) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry := storage.AuditEntry{
-		EventType: "project.created",
-		ActorID:   actorFromContext(r.Context()),
-		TargetID:  &p.ID,
-		IP:        r.RemoteAddr,
+		EventType:  "project.created",
+		ActorID:    actorFromContext(r.Context()),
+		ActorToken: auditTokenFromContext(r.Context()),
+		TargetID:   &p.ID,
+		IP:         r.RemoteAddr,
 	}
 	if len(req.TeamIDs) > 0 {
 		entry.Details = map[string]any{"teams": len(uniqueStrings(req.TeamIDs))}
@@ -366,10 +367,11 @@ func (ro *router) handleUpdateProjectPrivacy(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
-		EventType: "project.updated",
-		ActorID:   actorFromContext(r.Context()),
-		TargetID:  &p.ID,
-		IP:        r.RemoteAddr,
+		EventType:  "project.updated",
+		ActorID:    actorFromContext(r.Context()),
+		ActorToken: auditTokenFromContext(r.Context()),
+		TargetID:   &p.ID,
+		IP:         r.RemoteAddr,
 	})
 	writeJSON(w, p)
 }
@@ -1537,19 +1539,54 @@ func (ro *router) handleListAllTokens(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, tokens)
 }
 
-// handleCreateTokenGlobal creates an API token. Requires project_id in the request body.
-func (ro *router) handleCreateTokenGlobal(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name      string `json:"name"`
-		ProjectID string `json:"project_id"`
-		Writable  bool   `json:"writable"`
+// tokenRequest is the body for creating or updating an API token: either a project
+// token (project_id, optionally writable) or a provisioning token (manage_projects).
+type tokenRequest struct {
+	Name           string `json:"name"`
+	ProjectID      string `json:"project_id"`
+	Writable       bool   `json:"writable"`
+	ManageProjects bool   `json:"manage_projects"`
+}
+
+// decodeTokenRequest reads a tokenRequest, answering 400 when it is not valid.
+func decodeTokenRequest(w http.ResponseWriter, r *http.Request) (tokenRequest, bool) {
+	var req tokenRequest
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err == nil && req.ManageProjects && (req.ProjectID != "" || req.Writable) {
+		http.Error(w, "manage_projects cannot be combined with project_id or writable", http.StatusBadRequest)
+		return req, false
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.ProjectID == "" {
+	if err != nil || req.Name == "" || (req.ProjectID == "" && !req.ManageProjects) {
 		http.Error(w, "name and project_id are required", http.StatusBadRequest)
+		return req, false
+	}
+	return req, true
+}
+
+// optionalID returns nil for an empty id, which the database stores as NULL.
+func optionalID(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
+// handleCreateTokenGlobal creates an API token: a project token for project_id, or a
+// provisioning token with manage_projects, which the route requires the caller to hold.
+func (ro *router) handleCreateTokenGlobal(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodeTokenRequest(w, r)
+	if !ok {
 		return
 	}
 
-	token, plaintext, err := storage.CreateAPIToken(r.Context(), ro.pool, req.ProjectID, req.Name, req.Writable)
+	var token *storage.APIToken
+	var plaintext string
+	var err error
+	if req.ManageProjects {
+		token, plaintext, err = storage.CreateProvisioningToken(r.Context(), ro.pool, req.Name)
+	} else {
+		token, plaintext, err = storage.CreateAPIToken(r.Context(), ro.pool, req.ProjectID, req.Name, req.Writable)
+	}
 	if pgErrorCode(err) == "23503" || pgErrorCode(err) == "22P02" {
 		// The project does not exist, or project_id is not even a UUID.
 		http.Error(w, "unknown project", http.StatusBadRequest)
@@ -1563,10 +1600,10 @@ func (ro *router) handleCreateTokenGlobal(w http.ResponseWriter, r *http.Request
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
 		EventType: "token.created",
 		ActorID:   actorFromContext(r.Context()),
-		ProjectID: &req.ProjectID,
+		ProjectID: optionalID(token.ProjectID),
 		TargetID:  &token.ID,
 		IP:        r.RemoteAddr,
-		Details:   map[string]any{"name": token.Name},
+		Details:   map[string]any{"name": token.Name, "manage_projects": token.ManageProjects},
 	})
 
 	writeJSONStatus(w, http.StatusCreated, struct {
@@ -1575,19 +1612,22 @@ func (ro *router) handleCreateTokenGlobal(w http.ResponseWriter, r *http.Request
 	}{Token: plaintext, Meta: token})
 }
 
-// handleUpdateTokenGlobal updates an API token's name, project, and writable flag.
+// handleUpdateTokenGlobal updates a project token's name, project, and writable flag,
+// or the name of a provisioning token. A token never changes from one to the other:
+// that answers 404.
 func (ro *router) handleUpdateTokenGlobal(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "tokenID")
-	var req struct {
-		Name      string `json:"name"`
-		ProjectID string `json:"project_id"`
-		Writable  bool   `json:"writable"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.ProjectID == "" {
-		http.Error(w, "name and project_id are required", http.StatusBadRequest)
+	req, ok := decodeTokenRequest(w, r)
+	if !ok {
 		return
 	}
-	token, err := storage.UpdateAPIToken(r.Context(), ro.pool, id, req.Name, req.ProjectID, req.Writable)
+	var token *storage.APIToken
+	var err error
+	if req.ManageProjects {
+		token, err = storage.RenameProvisioningToken(r.Context(), ro.pool, id, req.Name)
+	} else {
+		token, err = storage.UpdateAPIToken(r.Context(), ro.pool, id, req.Name, req.ProjectID, req.Writable)
+	}
 	if err != nil {
 		slog.Error("update api token", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -1600,7 +1640,7 @@ func (ro *router) handleUpdateTokenGlobal(w http.ResponseWriter, r *http.Request
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
 		EventType: "token.updated",
 		ActorID:   actorFromContext(r.Context()),
-		ProjectID: &token.ProjectID,
+		ProjectID: optionalID(token.ProjectID),
 		TargetID:  &id,
 		IP:        r.RemoteAddr,
 		Details:   map[string]any{"name": token.Name, "writable": token.Writable},

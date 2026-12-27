@@ -231,6 +231,8 @@ const (
 	// session user may see, or the single project of a bearer token. It is the one
 	// value every scope helper in scope.go reads.
 	ctxProjectAccess ctxKey = 4
+	// ctxAuditToken holds the *storage.AuditToken of a bearer token.
+	ctxAuditToken ctxKey = 5
 )
 
 // actorFromContext returns the authenticated user ID when the request was
@@ -241,6 +243,30 @@ func actorFromContext(ctx context.Context) *string {
 		return &id
 	}
 	return nil
+}
+
+// auditTokenFromContext returns the API token that made the request, or nil when
+// it was made with a session.
+func auditTokenFromContext(ctx context.Context) *storage.AuditToken {
+	t, _ := ctx.Value(ctxAuditToken).(*storage.AuditToken)
+	return t
+}
+
+// provisioningRoutes is everything a provisioning token may call; requireAuth
+// answers 403 for any other route. manage_projects alone would allow far more, such
+// as creating further tokens (and so outliving its own expiry), deleting projects or
+// forwarding their events elsewhere with passthrough_dsn. Reads are limited to what
+// finding an existing project, its DSN key and its teams takes: no events or logs.
+var provisioningRoutes = map[string]bool{
+	"GET /api/projects/metadata":              true,
+	"POST /api/projects":                      true,
+	"PATCH /api/projects/{projectID}/privacy": true,
+	"GET /api/projects/teams":                 true,
+	"GET /api/projects/{projectID}/teams":     true,
+	"PUT /api/projects/{projectID}/teams":     true,
+	"GET /api/teams":                          true,
+	"POST /api/monitors":                      true,
+	"POST /api/uptime-monitors":               true,
 }
 
 // sessionContext adds a session user's identity, permissions and visible projects
@@ -281,10 +307,16 @@ func (ro *router) requireAuth(next http.Handler) http.Handler {
 				}
 				ctx := context.WithValue(r.Context(), ctxTokenProjID, tok.ProjectID)
 				ctx = context.WithValue(ctx, ctxTokenWritable, tok.Writable)
-				// A token is scoped to its project; an unscoped one (no project) sees them all.
-				tokenAccess := storage.ProjectAccess{All: true}
-				if tok.ProjectID != "" {
-					tokenAccess = storage.ProjectAccess{IDs: []string{tok.ProjectID}}
+				ctx = context.WithValue(ctx, ctxAuditToken, &storage.AuditToken{ID: tok.ID, Name: tok.Name})
+				tokenAccess := storage.ProjectAccess{IDs: []string{tok.ProjectID}}
+				if tok.ManageProjects {
+					// The pattern is known here because requireAuth runs per route, in a group.
+					if !provisioningRoutes[r.Method+" "+routePattern(r)] {
+						http.Error(w, "forbidden", http.StatusForbidden)
+						return
+					}
+					tokenAccess = storage.ProjectAccess{All: true}
+					ctx = context.WithValue(ctx, ctxUserPerms, &storage.UserPermissions{ManageProjects: true})
 				}
 				ctx = context.WithValue(ctx, ctxProjectAccess, tokenAccess)
 				next.ServeHTTP(w, r.WithContext(ctx))
@@ -391,16 +423,11 @@ func (ro *router) requireProjectWrite(perm string) func(http.Handler) http.Handl
 	}
 }
 
-// requirePerm enforces a named user permission and rejects bearer tokens.
+// requirePerm enforces a named permission, held by a session user or a provisioning
+// token. Project tokens carry no permissions: their writes use requireProjectWrite.
 func (ro *router) requirePerm(perm string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Bearer tokens carry no user permissions. Project writes use
-			// requireProjectWrite; global operations require a session.
-			if _, ok := r.Context().Value(ctxTokenProjID).(string); ok {
-				http.Error(w, "forbidden", http.StatusForbidden)
-				return
-			}
 			p := permsFromContext(r.Context())
 			if p == nil {
 				http.Error(w, "forbidden", http.StatusForbidden)
@@ -419,10 +446,6 @@ func (ro *router) requirePerm(perm string) func(http.Handler) http.Handler {
 func (ro *router) requireAnyPerm(perms ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if _, ok := r.Context().Value(ctxTokenProjID).(string); ok {
-				http.Error(w, "forbidden", http.StatusForbidden)
-				return
-			}
 			p := permsFromContext(r.Context())
 			if p == nil || !slices.ContainsFunc(perms, func(perm string) bool { return hasPerm(p, perm) }) {
 				http.Error(w, "forbidden", http.StatusForbidden)

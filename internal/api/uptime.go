@@ -94,12 +94,13 @@ func (ro *router) handleCreateUptimeMonitor(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
-		EventType: "uptime_monitor.created",
-		ActorID:   actorFromContext(r.Context()),
-		ProjectID: &req.ProjectID,
-		TargetID:  &m.ID,
-		IP:        r.RemoteAddr,
-		Details:   map[string]any{"name": m.Name, "url": m.URL},
+		EventType:  "uptime_monitor.created",
+		ActorID:    actorFromContext(r.Context()),
+		ActorToken: auditTokenFromContext(r.Context()),
+		ProjectID:  &req.ProjectID,
+		TargetID:   &m.ID,
+		IP:         r.RemoteAddr,
+		Details:    map[string]any{"name": m.Name, "url": m.URL},
 	})
 	writeJSONStatus(w, http.StatusCreated, m)
 }

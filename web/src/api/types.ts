@@ -237,9 +237,12 @@ export interface TraceError {
 
 export interface ApiToken {
   id: string
+  /** Empty for a provisioning token, which belongs to no project. */
   project_id: string
   name: string
   writable: boolean
+  /** True for a provisioning token: it can create projects, but reads no events. */
+  manage_projects: boolean
   created_at: string
   last_used_at: string | null
   expires_at: string
@@ -585,6 +588,8 @@ export interface AuditRow {
   event_type: string
   actor_id: string | null
   actor_email: string | null
+  actor_token_id: string | null
+  actor_token_name: string | null
   project_id: string | null
   target_id: string | null
   ip: string

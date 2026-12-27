@@ -42,6 +42,12 @@ func (ro *router) handleListTeams(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	if actorFromContext(r.Context()) == nil {
+		// As in redactRuleRecipients, user IDs are not for API tokens to see.
+		for _, team := range teams {
+			team.MemberIDs = []string{}
+		}
+	}
 	writeJSON(w, teams)
 }
 
@@ -252,6 +258,11 @@ func (ro *router) handleSetProjectTeams(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if wantsPreview(r) {
+		if auditTokenFromContext(r.Context()) != nil {
+			// The preview names alert rules, which provisioning tokens cannot read.
+			http.Error(w, "dry_run requires a session", http.StatusForbidden)
+			return
+		}
 		impact, err := storage.PreviewProjectTeams(r.Context(), ro.pool, id, req.TeamIDs)
 		if errors.Is(err, storage.ErrUnknownReference) {
 			http.Error(w, "unknown team", http.StatusBadRequest)
@@ -275,11 +286,12 @@ func (ro *router) handleSetProjectTeams(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
-		EventType: "project.teams_changed",
-		ActorID:   actorFromContext(r.Context()),
-		ProjectID: &id,
-		IP:        r.RemoteAddr,
-		Details:   map[string]any{"teams": len(teams.TeamIDs)},
+		EventType:  "project.teams_changed",
+		ActorID:    actorFromContext(r.Context()),
+		ActorToken: auditTokenFromContext(r.Context()),
+		ProjectID:  &id,
+		IP:         r.RemoteAddr,
+		Details:    map[string]any{"teams": len(teams.TeamIDs)},
 	})
 	writeJSON(w, teams)
 }

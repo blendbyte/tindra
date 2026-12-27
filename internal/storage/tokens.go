@@ -13,15 +13,31 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// APIToken is either a project token, which works inside ProjectID, or a
+// provisioning token, which has ManageProjects and an empty ProjectID.
 type APIToken struct {
-	TouchDue   bool       `json:"-"`
-	ID         string     `json:"id"`
-	ProjectID  string     `json:"project_id"`
-	Name       string     `json:"name"`
-	Writable   bool       `json:"writable"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
-	ExpiresAt  time.Time  `json:"expires_at"`
+	TouchDue       bool       `json:"-"`
+	ID             string     `json:"id"`
+	ProjectID      string     `json:"project_id"`
+	Name           string     `json:"name"`
+	Writable       bool       `json:"writable"`
+	ManageProjects bool       `json:"manage_projects"`
+	CreatedAt      time.Time  `json:"created_at"`
+	LastUsedAt     *time.Time `json:"last_used_at,omitempty"`
+	ExpiresAt      time.Time  `json:"expires_at"`
+}
+
+// apiTokenColumns matches scanAPIToken.
+const apiTokenColumns = `id, COALESCE(project_id::text, ''), name, writable, perm_manage_projects, created_at, last_used_at, expires_at`
+
+// scanAPIToken reads apiTokenColumns, followed by any extra columns.
+func scanAPIToken(row pgx.Row, extra ...any) (*APIToken, error) {
+	var t APIToken
+	dest := append([]any{&t.ID, &t.ProjectID, &t.Name, &t.Writable, &t.ManageProjects, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt}, extra...)
+	if err := row.Scan(dest...); err != nil {
+		return nil, err
+	}
+	return &t, nil
 }
 
 // CreateAPIToken generates a new token for the given project. The plaintext is
@@ -31,21 +47,37 @@ func CreateAPIToken(ctx context.Context, pool *pgxpool.Pool, projectID, name str
 	if err != nil {
 		return nil, "", fmt.Errorf("generate token: %w", err)
 	}
-	var t APIToken
-	err = pool.QueryRow(ctx, `
+	t, err := scanAPIToken(pool.QueryRow(ctx, `
 		INSERT INTO api_tokens (project_id, name, token_hash, writable, expires_at)
 		VALUES ($1, $2, $3, $4, NOW() + INTERVAL '90 days')
-		RETURNING id, project_id, name, writable, created_at, last_used_at, expires_at
-	`, projectID, name, hash, writable).Scan(&t.ID, &t.ProjectID, &t.Name, &t.Writable, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt)
+		RETURNING `+apiTokenColumns, projectID, name, hash, writable))
 	if err != nil {
 		return nil, "", fmt.Errorf("insert: %w", err)
 	}
-	return &t, plaintext, nil
+	return t, plaintext, nil
+}
+
+// CreateProvisioningToken generates a token that belongs to no project and holds
+// manage_projects. Like a project token it expires after 90 days, and the
+// plaintext is returned exactly once.
+func CreateProvisioningToken(ctx context.Context, pool *pgxpool.Pool, name string) (*APIToken, string, error) {
+	plaintext, hash, err := generateAPIToken()
+	if err != nil {
+		return nil, "", fmt.Errorf("generate token: %w", err)
+	}
+	t, err := scanAPIToken(pool.QueryRow(ctx, `
+		INSERT INTO api_tokens (name, token_hash, perm_manage_projects, expires_at)
+		VALUES ($1, $2, TRUE, NOW() + INTERVAL '90 days')
+		RETURNING `+apiTokenColumns, name, hash))
+	if err != nil {
+		return nil, "", fmt.Errorf("insert: %w", err)
+	}
+	return t, plaintext, nil
 }
 
 func ListAPITokens(ctx context.Context, pool *pgxpool.Pool, projectID string) ([]*APIToken, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, project_id, name, writable, created_at, last_used_at, expires_at
+		SELECT `+apiTokenColumns+`
 		FROM api_tokens WHERE project_id = $1 ORDER BY created_at DESC
 	`, projectID)
 	if err != nil {
@@ -55,11 +87,11 @@ func ListAPITokens(ctx context.Context, pool *pgxpool.Pool, projectID string) ([
 
 	var tokens []*APIToken
 	for rows.Next() {
-		var t APIToken
-		if err := rows.Scan(&t.ID, &t.ProjectID, &t.Name, &t.Writable, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt); err != nil {
+		t, err := scanAPIToken(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan: %w", err)
 		}
-		tokens = append(tokens, &t)
+		tokens = append(tokens, t)
 	}
 	return tokens, rows.Err()
 }
@@ -77,7 +109,7 @@ func DeleteAPIToken(ctx context.Context, pool *pgxpool.Pool, id, projectID strin
 
 func ListAllAPITokens(ctx context.Context, pool *pgxpool.Pool) ([]*APIToken, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, project_id, name, writable, created_at, last_used_at, expires_at
+		SELECT `+apiTokenColumns+`
 		FROM api_tokens ORDER BY created_at DESC
 	`)
 	if err != nil {
@@ -87,31 +119,42 @@ func ListAllAPITokens(ctx context.Context, pool *pgxpool.Pool) ([]*APIToken, err
 
 	var tokens []*APIToken
 	for rows.Next() {
-		var t APIToken
-		if err := rows.Scan(&t.ID, &t.ProjectID, &t.Name, &t.Writable, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt); err != nil {
+		t, err := scanAPIToken(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan: %w", err)
 		}
-		tokens = append(tokens, &t)
+		tokens = append(tokens, t)
 	}
 	return tokens, rows.Err()
 }
 
-// UpdateAPIToken updates the name, project, and writable flag of an existing token.
-// Returns nil, nil if the token does not exist.
+// UpdateAPIToken updates the name, project, and writable flag of a project token.
+// Returns nil, nil if there is no such project token.
 func UpdateAPIToken(ctx context.Context, pool *pgxpool.Pool, id, name, projectID string, writable bool) (*APIToken, error) {
-	var t APIToken
-	err := pool.QueryRow(ctx, `
+	return updatedAPIToken(pool.QueryRow(ctx, `
 		UPDATE api_tokens SET name = $2, project_id = $3, writable = $4
-		WHERE id = $1
-		RETURNING id, project_id, name, writable, created_at, last_used_at, expires_at
-	`, id, name, projectID, writable).Scan(&t.ID, &t.ProjectID, &t.Name, &t.Writable, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt)
+		WHERE id = $1 AND NOT perm_manage_projects
+		RETURNING `+apiTokenColumns, id, name, projectID, writable))
+}
+
+// RenameProvisioningToken changes the name of a provisioning token, the only thing
+// about it that can change. Returns nil, nil if there is no such provisioning token.
+func RenameProvisioningToken(ctx context.Context, pool *pgxpool.Pool, id, name string) (*APIToken, error) {
+	return updatedAPIToken(pool.QueryRow(ctx, `
+		UPDATE api_tokens SET name = $2
+		WHERE id = $1 AND perm_manage_projects
+		RETURNING `+apiTokenColumns, id, name))
+}
+
+func updatedAPIToken(row pgx.Row) (*APIToken, error) {
+	t, err := scanAPIToken(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("update: %w", err)
 	}
-	return &t, nil
+	return t, nil
 }
 
 func DeleteAPITokenByID(ctx context.Context, pool *pgxpool.Pool, id string) (bool, error) {
@@ -127,18 +170,19 @@ const apiTokenTouchDueSQL = "(last_used_at IS NULL OR last_used_at < NOW() - INT
 // GetAPITokenByHash looks up a valid token and computes touch eligibility using
 // the database clock. Returns nil, nil if not found or expired.
 func GetAPITokenByHash(ctx context.Context, pool *pgxpool.Pool, hash string) (*APIToken, error) {
-	var t APIToken
-	err := pool.QueryRow(ctx, `
-		SELECT id, project_id, name, writable, created_at, last_used_at, expires_at, `+apiTokenTouchDueSQL+`
+	var touchDue bool
+	t, err := scanAPIToken(pool.QueryRow(ctx, `
+		SELECT `+apiTokenColumns+`, `+apiTokenTouchDueSQL+`
 		FROM api_tokens WHERE token_hash = $1 AND expires_at > NOW()
-	`, hash).Scan(&t.ID, &t.ProjectID, &t.Name, &t.Writable, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt, &t.TouchDue)
+	`, hash), &touchDue)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}
-	return &t, nil
+	t.TouchDue = touchDue
+	return t, nil
 }
 
 // TouchAPIToken records approximate last use, at most once per minute. The
