@@ -182,6 +182,30 @@ func TestCompute_defaultExpansion(t *testing.T) {
 	}
 }
 
+func TestCompute_repeatedDefaultDoesNotAmplify(t *testing.T) {
+	// A crafted event could repeat "{{ default }}" thousands of times over a
+	// large message. Expanding each copy multiplied the grouping key until it
+	// exhausted memory and crashed the grouper. Only the first copy expands, so
+	// the key stays near the payload size however often the default is repeated.
+	msg := strings.Repeat("a", 256*1024)
+	parts := make([]string, 20000)
+	for i := range parts {
+		parts[i] = `"{{default}}"`
+	}
+	payload := json.RawMessage(`{"message":"` + msg + `","fingerprint":[` + strings.Join(parts, ",") + `]}`)
+
+	fp := fingerprintOf(payload) // must not hang or run out of memory
+	if fp == "" {
+		t.Fatal("expected a fingerprint")
+	}
+	// One "{{ default }}" and many "{{ default }}" must now group together,
+	// since the extra copies carry no information.
+	one := json.RawMessage(`{"message":"` + msg + `","fingerprint":["{{default}}"]}`)
+	if fp != fingerprintOf(one) {
+		t.Error("repeated {{ default }} must group with a single {{ default }}")
+	}
+}
+
 func TestCompute_exceptionWithTransaction(t *testing.T) {
 	// Exception + transaction → transaction appended to default key.
 	withTx := json.RawMessage(`{

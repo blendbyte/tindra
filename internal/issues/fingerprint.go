@@ -220,13 +220,21 @@ func computeFrom(p eventPayload, ok bool) (fingerprint, legacy string) {
 
 func fingerprintFor(p eventPayload, def string) string {
 	if custom := p.fingerprintParts(); len(custom) > 0 {
-		parts := make([]string, len(custom))
-		for i, part := range custom {
+		parts := make([]string, 0, len(custom))
+		defaultUsed := false
+		for _, part := range custom {
 			switch part {
 			case "{{ default }}", "{{default}}":
-				parts[i] = def
+				// Expand the default key at most once, however often the
+				// fingerprint repeats it. Repeating it adds no information, and
+				// copying a long default key for every occurrence lets a
+				// crafted event build a key large enough to exhaust memory.
+				if !defaultUsed {
+					parts = append(parts, def)
+					defaultUsed = true
+				}
 			default:
-				parts[i] = string(part)
+				parts = append(parts, string(part))
 			}
 		}
 		return sha256hex([]byte(strings.Join(parts, "|")))
