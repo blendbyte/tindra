@@ -241,8 +241,8 @@ export interface ApiToken {
   project_id: string
   name: string
   writable: boolean
-  /** True for a provisioning token: it can create projects, but reads no events. */
-  manage_projects: boolean
+  /** True for a provisioning token: it can create projects, but not change them or read events. */
+  create_projects: boolean
   created_at: string
   last_used_at: string | null
   expires_at: string

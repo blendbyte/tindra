@@ -122,13 +122,13 @@ func TestAccessChangesRollBackOnFailure(t *testing.T) {
 	}
 }
 
-func TestCreateProjectForTeams_failureLeavesNoProject(t *testing.T) {
+func TestCreateConfiguredProject_failureLeavesNoProject(t *testing.T) {
 	team := accessTeam(t)
 	for _, stage := range []string{"begin", "INSERT INTO projects", "INSERT INTO project_teams", "commit"} {
 		t.Run(stage, func(t *testing.T) {
 			slug := "failed-" + uuid.NewString()
 			pool, trace := tracedPool(t, stage)
-			p, err := storage.CreateProjectForTeams(context.Background(), pool, slug, slug, ids(team))
+			p, err := storage.CreateConfiguredProject(context.Background(), pool, storage.NewProject{Slug: slug, Name: slug, TeamIDs: ids(team)})
 			require.Error(t, err)
 			require.Nil(t, p)
 			require.True(t, trace.hit.Load())

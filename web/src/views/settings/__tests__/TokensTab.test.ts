@@ -236,7 +236,7 @@ describe('TokensTab', () => {
 
 describe('provisioning tokens', () => {
   const token = {
-    id: 'tok-p', name: 'Deploy pipeline', project_id: '', writable: false, manage_projects: true,
+    id: 'tok-p', name: 'Deploy pipeline', project_id: '', writable: false, create_projects: true,
     created_at: '2024-01-01T00:00:00Z', last_used_at: null, expires_at: '2024-04-01T00:00:00Z',
   }
 
@@ -246,7 +246,7 @@ describe('provisioning tokens', () => {
     await wrapper.find('[data-test="provisioning"]').setValue(true)
     await wrapper.find('.proj-card--form input.field__input').setValue('Deploy pipeline')
     await wrapper.find('.proj-card--form').trigger('submit')
-    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'Deploy pipeline', manage_projects: true })
+    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'Deploy pipeline', create_projects: true })
   })
 
   it('hides the project and write options', async () => {
@@ -262,7 +262,7 @@ describe('provisioning tokens', () => {
   it('shows the permission and only lets the name be edited', async () => {
     mockQueries({ tokens: [token], projects: [p1, { ...p1, id: 'p2' }] })
     const wrapper = mountTab()
-    expect(wrapper.find('.token-table').text()).toContain('Provision projects')
+    expect(wrapper.find('.token-table').text()).toContain('Create projects')
     expect(wrapper.find('.token-table').text()).toContain('All projects')
     await openTokenMenu(wrapper)
     await wrapper.findAll('.user-menu__item').find(b => b.text().includes('Edit'))!.trigger('click')
@@ -270,7 +270,7 @@ describe('provisioning tokens', () => {
     expect(wrapper.find('.token-edit-panel input[type="checkbox"]').exists()).toBe(false)
     await wrapper.find('.token-edit-panel input[type="text"]').setValue('Renamed')
     await wrapper.find('.token-edit-panel form').trigger('submit')
-    expect(mutations[M.updateToken]!.mutate).toHaveBeenCalledWith({ id: 'tok-p', name: 'Renamed', manage_projects: true })
+    expect(mutations[M.updateToken]!.mutate).toHaveBeenCalledWith({ id: 'tok-p', name: 'Renamed', create_projects: true })
   })
 })
 

@@ -213,7 +213,7 @@ func TestSetProjectTeams_errors(t *testing.T) {
 	require.Nil(t, got)
 }
 
-func TestCreateProjectForTeams_isAttachedFromTheStart(t *testing.T) {
+func TestCreateConfiguredProject_isAttachedFromTheStart(t *testing.T) {
 	ctx := context.Background()
 	member := accessUser(t, storage.AccessTeams)
 	outsider := accessUser(t, storage.AccessTeams)
@@ -221,7 +221,7 @@ func TestCreateProjectForTeams_isAttachedFromTheStart(t *testing.T) {
 	b := accessTeam(t)
 
 	slug := "for-teams-" + uuid.NewString()
-	p, err := storage.CreateProjectForTeams(ctx, testPool, slug, slug, []string{a.ID, b.ID, a.ID})
+	p, err := storage.CreateConfiguredProject(ctx, testPool, storage.NewProject{Slug: slug, Name: slug, TeamIDs: []string{a.ID, b.ID, a.ID}})
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = testPool.Exec(ctx, "DELETE FROM projects WHERE id=$1", p.ID) })
 
@@ -232,11 +232,11 @@ func TestCreateProjectForTeams_isAttachedFromTheStart(t *testing.T) {
 	require.False(t, accessFor(t, outsider).Allows(p.ID))
 }
 
-func TestCreateProjectForTeams_unknownTeamLeavesNoProject(t *testing.T) {
+func TestCreateConfiguredProject_unknownTeamLeavesNoProject(t *testing.T) {
 	ctx := context.Background()
 	slug := "for-teams-" + uuid.NewString()
 
-	_, err := storage.CreateProjectForTeams(ctx, testPool, slug, slug, []string{uuid.NewString()})
+	_, err := storage.CreateConfiguredProject(ctx, testPool, storage.NewProject{Slug: slug, Name: slug, TeamIDs: []string{uuid.NewString()}})
 	require.ErrorIs(t, err, storage.ErrUnknownReference)
 
 	var n int

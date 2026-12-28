@@ -39,10 +39,10 @@ const { data: tokensData } = useQuery({
 })
 const tokens = computed(() => tokensData.value ?? [])
 
-// A token either works inside one project or provisions projects, never both.
+// A token either works inside one project or creates projects, never both.
 type TokenBody =
   | { name: string; project_id: string; writable: boolean }
-  | { name: string; manage_projects: true }
+  | { name: string; create_projects: true }
 
 const { mutate: createToken, isPending: creatingToken } = useMutation({
   mutationFn: (body: TokenBody) =>
@@ -112,8 +112,8 @@ const { mutate: updateToken, isPending: updatingToken } = useMutation({
 function submitEditToken(e: Event) {
   e.preventDefault()
   if (!editingToken.value || !editTokenName.value.trim()) return
-  if (editingToken.value.manage_projects) {
-    updateToken({ id: editingToken.value.id, name: editTokenName.value.trim(), manage_projects: true })
+  if (editingToken.value.create_projects) {
+    updateToken({ id: editingToken.value.id, name: editTokenName.value.trim(), create_projects: true })
     return
   }
   if (!editTokenProject.value) return
@@ -130,7 +130,7 @@ function submitCreate(e: Event) {
   const name = newTokenName.value.trim()
   if (!name) return
   if (newTokenProvisioning.value) {
-    createToken({ name, manage_projects: true })
+    createToken({ name, create_projects: true })
     return
   }
   const pid = newTokenProject.value || (projects.value[0]?.id ?? '')
@@ -206,7 +206,7 @@ function revoke(id: string, name: string) {
             </label>
             <label class="privacy-check">
               <input type="checkbox" v-model="newTokenProvisioning" data-test="provisioning" />
-              <span>Provision projects (create projects and monitors, set teams and privacy on any project; no access to events)</span>
+              <span>Create projects (and monitors in any project; cannot change existing projects or read events)</span>
             </label>
           </div>
         </div>
@@ -240,8 +240,8 @@ function revoke(id: string, name: string) {
     <tbody>
       <tr v-for="t in tokens" :key="t.id">
         <td>{{ t.name }}</td>
-        <td v-if="projects.length > 1" class="muted">{{ t.manage_projects ? 'All projects' : projectByID.get(t.project_id)?.name ?? '–' }}</td>
-        <td class="muted">{{ t.manage_projects ? 'Provision projects' : t.writable ? 'Read / Write' : 'Read only' }}</td>
+        <td v-if="projects.length > 1" class="muted">{{ t.create_projects ? 'All projects' : projectByID.get(t.project_id)?.name ?? '–' }}</td>
+        <td class="muted">{{ t.create_projects ? 'Create projects' : t.writable ? 'Read / Write' : 'Read only' }}</td>
         <td class="muted">{{ formatDate(t.created_at) }}</td>
         <td class="muted">{{ t.last_used_at ? formatDate(t.last_used_at) : 'Never' }}</td>
         <td class="muted">{{ t.expires_at ? formatDate(t.expires_at) : 'Never' }}</td>
@@ -287,13 +287,13 @@ function revoke(id: string, name: string) {
           <label class="field__label">Name</label>
           <input v-model="editTokenName" class="field__input" type="text" placeholder="Token name" required />
         </div>
-        <div class="field" v-if="projects.length > 1 && !editingToken.manage_projects">
+        <div class="field" v-if="projects.length > 1 && !editingToken.create_projects">
           <label class="field__label">Project</label>
           <select v-model="editTokenProject" class="field__input">
             <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
         </div>
-        <div v-if="!editingToken.manage_projects" class="field">
+        <div v-if="!editingToken.create_projects" class="field">
           <label class="field__label">Access</label>
           <label class="checkbox-label">
             <input type="checkbox" v-model="editTokenWritable" />

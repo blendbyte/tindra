@@ -253,20 +253,16 @@ func auditTokenFromContext(ctx context.Context) *storage.AuditToken {
 }
 
 // provisioningRoutes is everything a provisioning token may call; requireAuth
-// answers 403 for any other route. manage_projects alone would allow far more, such
-// as creating further tokens (and so outliving its own expiry), deleting projects or
-// forwarding their events elsewhere with passthrough_dsn. Reads are limited to what
-// finding an existing project, its DSN key and its teams takes: no events or logs.
+// answers 403 for any other route. It can add projects and monitors but not change or
+// delete existing ones: that could turn off scrubbing, or remove alert recipients
+// without anyone seeing the warning. Reads are limited to finding a project, its DSN
+// key and the teams to attach: no events or logs.
 var provisioningRoutes = map[string]bool{
-	"GET /api/projects/metadata":              true,
-	"POST /api/projects":                      true,
-	"PATCH /api/projects/{projectID}/privacy": true,
-	"GET /api/projects/teams":                 true,
-	"GET /api/projects/{projectID}/teams":     true,
-	"PUT /api/projects/{projectID}/teams":     true,
-	"GET /api/teams":                          true,
-	"POST /api/monitors":                      true,
-	"POST /api/uptime-monitors":               true,
+	"GET /api/projects/metadata": true,
+	"POST /api/projects":         true,
+	"GET /api/teams":             true,
+	"POST /api/monitors":         true,
+	"POST /api/uptime-monitors":  true,
 }
 
 // sessionContext adds a session user's identity, permissions and visible projects
@@ -309,13 +305,14 @@ func (ro *router) requireAuth(next http.Handler) http.Handler {
 				ctx = context.WithValue(ctx, ctxTokenWritable, tok.Writable)
 				ctx = context.WithValue(ctx, ctxAuditToken, &storage.AuditToken{ID: tok.ID, Name: tok.Name})
 				tokenAccess := storage.ProjectAccess{IDs: []string{tok.ProjectID}}
-				if tok.ManageProjects {
+				if tok.CreateProjects {
 					// The pattern is known here because requireAuth runs per route, in a group.
 					if !provisioningRoutes[r.Method+" "+routePattern(r)] {
 						http.Error(w, "forbidden", http.StatusForbidden)
 						return
 					}
 					tokenAccess = storage.ProjectAccess{All: true}
+					// The allowed routes check manage_projects, as they do for users.
 					ctx = context.WithValue(ctx, ctxUserPerms, &storage.UserPermissions{ManageProjects: true})
 				}
 				ctx = context.WithValue(ctx, ctxProjectAccess, tokenAccess)
