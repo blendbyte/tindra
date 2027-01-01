@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blendbyte/tindra/internal/ingest"
 	"github.com/blendbyte/tindra/internal/storage"
 )
 
@@ -65,7 +66,7 @@ func TestProvisioningToken_provisionsProject(t *testing.T) {
 	slug := "prov-" + uuid.NewString()
 
 	rec := tokenWriteRequest(h, token, "POST", "/api/projects", `{"name":"Shop","slug":"`+slug+`","team_ids":["`+team.ID+`"],
-		"scrub_fields":["user.email"],"scrub_patterns":[{"name":"email","builtin":true}]}`)
+		"scrub_fields":["user.email"],"scrub_patterns":[{"name":"email","builtin":true,"enabled":true}]}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created storage.Project
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
@@ -73,7 +74,7 @@ func TestProvisioningToken_provisionsProject(t *testing.T) {
 	stored, err := storage.GetProjectBySlug(t.Context(), testPool, slug)
 	require.NoError(t, err)
 	require.Equal(t, []string{"user.email"}, stored.ScrubFields)
-	require.JSONEq(t, `[{"name":"email","builtin":true}]`, string(stored.ScrubPatterns))
+	require.JSONEq(t, `[{"name":"email","builtin":true,"enabled":true}]`, string(stored.ScrubPatterns))
 	teams, err := storage.GetProjectTeams(t.Context(), testPool, created.ID)
 	require.NoError(t, err)
 	require.Equal(t, []string{team.ID}, teams.TeamIDs)
@@ -111,14 +112,46 @@ func requireTokenAudit(t *testing.T, event, targetID string, tok *storage.APITok
 	}, 10*time.Second, 10*time.Millisecond, event)
 }
 
-// Scrubbing is checked like on the privacy route, and a refused project is not created.
-func TestCreateProject_invalidScrubbing(t *testing.T) {
+func TestProvisioningToken_projectScrubsItsFirstEvent(t *testing.T) {
+	_, token := provisioningToken(t)
+	buf := ingest.NewBuffer(10)
+	go buf.Run(t.Context(), testPool)
+	h := newHandler(buf)
+
+	slug := "first-event-" + uuid.NewString()
+	rec := tokenWriteRequest(h, token, "POST", "/api/projects", `{"name":"Shop","slug":"`+slug+`",
+		"scrub_fields":["user.username"],"scrub_patterns":[{"name":"email","builtin":true,"enabled":true}]}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var p storage.Project
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &p))
+	t.Cleanup(func() { _, _ = testPool.Exec(context.Background(), "DELETE FROM projects WHERE id = $1", p.ID) })
+
+	event := `{"level":"error","message":"no receipt for alice@example.com","user":{"id":"42","username":"alice"}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/"+p.ID+"/envelope/",
+		strings.NewReader(eventEnvelope(strings.ReplaceAll(uuid.NewString(), "-", ""), event)))
+	req.Header.Set("X-Sentry-Auth", sentryAuthHeader(p.PublicKey))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	waitPersisted(t, buf.Stats, 1)
+
+	var stored string
+	require.NoError(t, testPool.QueryRow(t.Context(), `SELECT payload::text FROM events WHERE project_id = $1`, p.ID).Scan(&stored))
+	require.Contains(t, stored, "no receipt for [Filtered]")
+	require.NotContains(t, stored, "alice")
+}
+
+// Both routes refuse settings that are invalid or would silently filter nothing, and a
+// refused project is not created.
+func TestProjectScrubbing_invalid(t *testing.T) {
 	h := tokenHandler()
 	_, token := provisioningToken(t)
 	for name, settings := range map[string]string{
-		"not a list":    `"scrub_patterns":"email"`,
-		"invalid regex": `"scrub_patterns":[{"name":"bad","pattern":"("}]`,
-		"wrong fields":  `"scrub_fields":"email"`,
+		"not a list":      `"scrub_patterns":"email"`,
+		"invalid regex":   `"scrub_patterns":[{"name":"bad","pattern":"(","enabled":true}]`,
+		"enabled missing": `"scrub_patterns":[{"name":"email","builtin":true}]`,
+		"unknown builtin": `"scrub_patterns":[{"name":"emails","builtin":true,"enabled":true}]`,
+		"wrong fields":    `"scrub_fields":"email"`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			slug := "scrub-" + uuid.NewString()
@@ -127,6 +160,12 @@ func TestCreateProject_invalidScrubbing(t *testing.T) {
 			p, err := storage.GetProjectBySlug(t.Context(), testPool, slug)
 			require.NoError(t, err)
 			require.Nil(t, p)
+
+			req := httptest.NewRequest("PATCH", "/api/projects/"+testProject.ID+"/privacy", strings.NewReader(`{`+settings+`}`))
+			req.AddCookie(authCookie())
+			rec = httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 		})
 	}
 }

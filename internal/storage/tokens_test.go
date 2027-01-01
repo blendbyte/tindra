@@ -402,3 +402,53 @@ func TestUpdateAPIToken_notFound(t *testing.T) {
 		t.Error("expected nil for nonexistent token")
 	}
 }
+
+func TestCreateAPIToken_unknownProject(t *testing.T) {
+	token, plaintext, err := storage.CreateAPIToken(t.Context(), testPool, "00000000-0000-0000-0000-000000000000", "orphan", false)
+	require.Error(t, err)
+	require.Nil(t, token)
+	require.Empty(t, plaintext)
+}
+
+func TestCreateProvisioningToken(t *testing.T) {
+	truncateTokens(t)
+	token, plaintext, err := storage.CreateProvisioningToken(t.Context(), testPool, "pipeline")
+	require.NoError(t, err)
+	require.Equal(t, "pipeline", token.Name)
+	require.True(t, token.CreateProjects)
+	require.False(t, token.Writable)
+	require.Empty(t, token.ProjectID)
+
+	found, err := storage.GetAPITokenByHash(t.Context(), testPool, storage.HashAPIToken(plaintext))
+	require.NoError(t, err)
+	require.NotNil(t, found)
+	require.Equal(t, token.ID, found.ID)
+	require.True(t, found.CreateProjects)
+}
+
+func TestCreateProvisioningToken_insertError(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	token, plaintext, err := storage.CreateProvisioningToken(ctx, testPool, "pipeline")
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, token)
+	require.Empty(t, plaintext)
+}
+
+func TestRenameProvisioningToken(t *testing.T) {
+	p := setupProjectForTokens(t)
+	provisioning, _, err := storage.CreateProvisioningToken(t.Context(), testPool, "before")
+	require.NoError(t, err)
+	renamed, err := storage.RenameProvisioningToken(t.Context(), testPool, provisioning.ID, "after")
+	require.NoError(t, err)
+	require.NotNil(t, renamed)
+	require.Equal(t, "after", renamed.Name)
+	require.True(t, renamed.CreateProjects)
+
+	// A project token is not a provisioning token.
+	project, _, err := storage.CreateAPIToken(t.Context(), testPool, p.ID, "project", false)
+	require.NoError(t, err)
+	renamed, err = storage.RenameProvisioningToken(t.Context(), testPool, project.ID, "after")
+	require.NoError(t, err)
+	require.Nil(t, renamed)
+}

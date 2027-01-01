@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
 	"github.com/blendbyte/tindra/internal/storage"
 )
 
@@ -84,6 +87,21 @@ func TestWriteAuditLog_withDetails(t *testing.T) {
 	if details["slug"] != "my-app" {
 		t.Errorf("details.slug: got %v", details["slug"])
 	}
+}
+
+func TestWriteAuditLog_withActorToken(t *testing.T) {
+	truncateAuditLog(t)
+
+	token := storage.AuditToken{ID: uuid.NewString(), Name: "pipeline"}
+	storage.WriteAuditLog(testPool, storage.AuditEntry{EventType: "project.created", ActorToken: &token})
+	waitAuditRows(t, 1)
+
+	rows, err := storage.ListAuditLog(t.Context(), testPool, storage.AuditFilter{})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Nil(t, rows[0].ActorID)
+	require.Equal(t, &token.ID, rows[0].ActorTokenID)
+	require.Equal(t, &token.Name, rows[0].ActorTokenName)
 }
 
 func TestListAuditLog_filterByKind(t *testing.T) {

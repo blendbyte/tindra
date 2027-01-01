@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -16,16 +17,44 @@ const (
 	MaxScrubPatternLen = 200
 )
 
-// ValidateScrubPatterns rejects a pattern list that would be unsafe to store:
-// too many entries, a custom pattern that exceeds MaxScrubPatternLen, or one
-// that does not compile. Builtin patterns are always trusted and skipped.
+// ValidateScrubPatternsJSON validates scrub_patterns as a client sent them. On top of
+// ValidateScrubPatterns it requires enabled: a pattern without it counts as off, so
+// the client would believe that scrubbing is on. The error is meant for the client.
+func ValidateScrubPatternsJSON(raw json.RawMessage) error {
+	var sent []struct {
+		ScrubPattern
+		Enabled *bool `json:"enabled"` // shadows ScrubPattern.Enabled, nil when missing
+	}
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		return errors.New("invalid scrub_patterns")
+	}
+	patterns := make([]ScrubPattern, len(sent))
+	for i, p := range sent {
+		if p.Enabled == nil {
+			return fmt.Errorf("pattern %q must set enabled to true or false", p.Name)
+		}
+		patterns[i] = p.ScrubPattern
+		patterns[i].Enabled = *p.Enabled
+	}
+	return ValidateScrubPatterns(patterns)
+}
+
+// ValidateScrubPatterns rejects a pattern list that would be unsafe to store or would
+// silently filter nothing: too many entries, an unknown builtin name, or a custom
+// pattern that is empty, exceeds MaxScrubPatternLen or does not compile.
 func ValidateScrubPatterns(patterns []ScrubPattern) error {
 	if len(patterns) > MaxScrubPatterns {
 		return fmt.Errorf("too many scrub patterns: maximum %d", MaxScrubPatterns)
 	}
 	for _, p := range patterns {
 		if p.Builtin {
+			if _, ok := builtinPatterns[p.Name]; !ok {
+				return fmt.Errorf("unknown builtin pattern %q", p.Name)
+			}
 			continue
+		}
+		if p.Pattern == "" {
+			return fmt.Errorf("pattern %q is empty; set builtin to use a builtin pattern", p.Name)
 		}
 		if len(p.Pattern) > MaxScrubPatternLen {
 			return fmt.Errorf("pattern %q exceeds maximum length of %d characters", p.Name, MaxScrubPatternLen)

@@ -351,11 +351,7 @@ func (s *scrubSettings) normalize() error {
 	if len(s.ScrubPatterns) == 0 {
 		s.ScrubPatterns = json.RawMessage("[]")
 	}
-	var patterns []ingest.ScrubPattern
-	if err := json.Unmarshal(s.ScrubPatterns, &patterns); err != nil {
-		return errors.New("invalid scrub_patterns")
-	}
-	return ingest.ValidateScrubPatterns(patterns)
+	return ingest.ValidateScrubPatternsJSON(s.ScrubPatterns)
 }
 
 func (ro *router) handleUpdateProjectPrivacy(w http.ResponseWriter, r *http.Request) {
