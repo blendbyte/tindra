@@ -163,6 +163,7 @@ const privacyScrubFieldInput = ref('')
 const privacyScrubFields = ref<string[]>([])
 const privacyBuiltinEmail = ref(false)
 const privacyBuiltinIP = ref(false)
+const privacyCustomPatterns = ref<ScrubPattern[]>([])
 const privacyError = ref<string | null>(null)
 
 function openPrivacy(p: Project) {
@@ -174,6 +175,12 @@ function openPrivacy(p: Project) {
   const ip = (p.scrub_patterns ?? []).find(x => x.builtin && x.name === 'ip')
   privacyBuiltinEmail.value = email?.enabled ?? false
   privacyBuiltinIP.value = ip?.enabled ?? false
+  // Custom patterns come from the API, and saving replaces the whole list. Older entries
+  // may lack enabled (which counts as off) or a pattern (which filters nothing); the
+  // API refuses both.
+  privacyCustomPatterns.value = (p.scrub_patterns ?? [])
+    .filter(x => !x.builtin && x.pattern)
+    .map(x => ({ name: x.name, pattern: x.pattern, builtin: false, enabled: x.enabled ?? false }))
   privacyError.value = null
 }
 
@@ -189,10 +196,13 @@ function removeScrubField(f: string) {
 }
 
 function buildScrubPatterns(): ScrubPattern[] {
-  return [
+  // A missing builtin is off. Leaving those out keeps room for custom patterns: the API
+  // accepts 20 in total.
+  const builtins = [
     { name: 'email', pattern: '', builtin: true, enabled: privacyBuiltinEmail.value },
     { name: 'ip', pattern: '', builtin: true, enabled: privacyBuiltinIP.value },
   ]
+  return [...builtins.filter(x => x.enabled), ...privacyCustomPatterns.value]
 }
 
 watch(newProjectName, (name) => {
@@ -793,6 +803,16 @@ function copyDsn(key: string, projectId: string) {
                 </label>
               </div>
               <div class="field__hint">Matching values in any event field, log message or log attribute are replaced with [Filtered] before storage.</div>
+            </div>
+            <div v-if="privacyCustomPatterns.length > 0" class="privacy-panel__section">
+              <div class="field__label">Redact custom patterns</div>
+              <div class="privacy-panel__checks">
+                <label v-for="(c, i) in privacyCustomPatterns" :key="i" class="privacy-check">
+                  <input type="checkbox" v-model="c.enabled" />
+                  <span class="privacy-check__pattern">{{ c.name }} <code class="mono">{{ c.pattern }}</code></span>
+                </label>
+              </div>
+              <div class="field__hint">Regular expressions added through the API. They apply to the same values as the built-in patterns.</div>
             </div>
             <div class="privacy-panel__section">
               <div class="field__label">Block specific field paths</div>

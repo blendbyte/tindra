@@ -6035,6 +6035,15 @@ input.row-check {
   user-select: none;
 }
 
+.privacy-check__pattern {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.privacy-check__pattern code {
+  font-size: var(--text-xs);
+  color: var(--text-2);
+}
+
 /* Inline checkbox labels: the drawn checkbox has no native margin, so the
    gap to the label text comes from here. */
 .checkbox-label,

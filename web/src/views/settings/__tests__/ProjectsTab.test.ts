@@ -686,6 +686,33 @@ describe('ProjectsTab', () => {
       })
     })
 
+    it('saving the privacy panel keeps custom patterns set through the API', async () => {
+      const wrapper = await mountExpanded([{ ...proj, scrub_patterns: [
+        { name: 'email', builtin: true, enabled: true },
+        { name: 'card', pattern: '\\d{16}', enabled: true },
+        { name: 'iban', pattern: '[A-Z]{2}\\d{2}', enabled: false },
+        // Stored before the API refused them: no enabled, and two that filter nothing.
+        { name: 'old', pattern: 'x+' },
+        { name: 'blank', enabled: true },
+        { name: 'emails', builtin: true, enabled: true },
+      ] }])
+      await openPrivacyPanel(wrapper)
+      const card = wrapper.findAll('.privacy-check').find(l => l.text().includes('card'))!
+      expect(card.text()).toContain('\\d{16}')
+      await card.find('input').setValue(false)
+      await wrapper.find('.privacy-panel').trigger('submit')
+      expect(muts[M.updatePrivacy].mutate).toHaveBeenCalledWith({
+        id: 'p1',
+        scrubFields: [],
+        scrubPatterns: [
+          { name: 'email', pattern: '', builtin: true, enabled: true },
+          { name: 'card', pattern: '\\d{16}', builtin: false, enabled: false },
+          { name: 'iban', pattern: '[A-Z]{2}\\d{2}', builtin: false, enabled: false },
+          { name: 'old', pattern: 'x+', builtin: false, enabled: false },
+        ],
+      })
+    })
+
   })
 
   describe('privacy panel addScrubField and removeScrubField', () => {
