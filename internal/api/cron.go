@@ -84,12 +84,13 @@ func (ro *router) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
-		EventType: "monitor.created",
-		ActorID:   actorFromContext(r.Context()),
-		ProjectID: &req.ProjectID,
-		TargetID:  &m.ID,
-		IP:        r.RemoteAddr,
-		Details:   map[string]any{"name": m.Name, "schedule": m.Schedule},
+		EventType:  "monitor.created",
+		ActorID:    actorFromContext(r.Context()),
+		ActorToken: auditTokenFromContext(r.Context()),
+		ProjectID:  &req.ProjectID,
+		TargetID:   &m.ID,
+		IP:         r.RemoteAddr,
+		Details:    map[string]any{"name": m.Name, "schedule": m.Schedule},
 	})
 	writeJSONStatus(w, http.StatusCreated, m)
 }

@@ -2296,7 +2296,7 @@ func TestUpdateProjectPrivacy_invalidScrubPatterns(t *testing.T) {
 
 	tooMany := make([]map[string]any, 21)
 	for i := range tooMany {
-		tooMany[i] = map[string]any{"name": fmt.Sprintf("p%d", i), "pattern": "x", "builtin": false}
+		tooMany[i] = map[string]any{"name": fmt.Sprintf("p%d", i), "pattern": "x", "builtin": false, "enabled": true}
 	}
 	body, _ := json.Marshal(map[string]any{
 		"scrub_fields":   []string{},
