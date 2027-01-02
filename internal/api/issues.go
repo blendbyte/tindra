@@ -158,12 +158,13 @@ func (ro *router) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := actorFromContext(r.Context())
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
-		EventType: "issue.status_changed",
-		ActorID:   actor,
-		ProjectID: &project.ID,
-		TargetID:  &id,
-		IP:        r.RemoteAddr,
-		Details:   map[string]any{"status": req.Status},
+		EventType:  "issue.status_changed",
+		ActorID:    actor,
+		ActorToken: auditTokenFromContext(r.Context()),
+		ProjectID:  &project.ID,
+		TargetID:   &id,
+		IP:         r.RemoteAddr,
+		Details:    map[string]any{"status": req.Status},
 	})
 	historyDetails := map[string]any{"from": existing.Status, "to": req.Status}
 	if req.Status == "ignored" {
@@ -263,12 +264,13 @@ func (ro *router) handleMergeIssues(w http.ResponseWriter, r *http.Request) {
 
 	actor := actorFromContext(r.Context())
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
-		EventType: "issue.merged",
-		ActorID:   actor,
-		ProjectID: &project.ID,
-		TargetID:  &primaryID,
-		IP:        r.RemoteAddr,
-		Details:   map[string]any{"merged_ids": mergeIDs},
+		EventType:  "issue.merged",
+		ActorID:    actor,
+		ActorToken: auditTokenFromContext(r.Context()),
+		ProjectID:  &project.ID,
+		TargetID:   &primaryID,
+		IP:         r.RemoteAddr,
+		Details:    map[string]any{"merged_ids": mergeIDs},
 	})
 	now := time.Now().UTC()
 	if err := storage.InsertIssueHistory(r.Context(), ro.pool, storage.IssueHistoryEntry{
@@ -325,12 +327,13 @@ func (ro *router) handleUnmergeIssue(w http.ResponseWriter, r *http.Request) {
 
 	actor := actorFromContext(r.Context())
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
-		EventType: "issue.unmerged",
-		ActorID:   actor,
-		ProjectID: &project.ID,
-		TargetID:  &issueID,
-		IP:        r.RemoteAddr,
-		Details:   map[string]any{"fingerprints": req.Fingerprints},
+		EventType:  "issue.unmerged",
+		ActorID:    actor,
+		ActorToken: auditTokenFromContext(r.Context()),
+		ProjectID:  &project.ID,
+		TargetID:   &issueID,
+		IP:         r.RemoteAddr,
+		Details:    map[string]any{"fingerprints": req.Fingerprints},
 	})
 	now := time.Now().UTC()
 	if err := storage.InsertIssueHistory(r.Context(), ro.pool, storage.IssueHistoryEntry{

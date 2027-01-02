@@ -377,7 +377,8 @@ func NewRouter(cfg Config) *Handle {
 	})
 
 	// Session-only: password and MFA management cannot be done via Bearer token.
-	// Token management (/api/tokens) rejects bearer tokens in requirePerm.
+	// Token management (/api/tokens) is closed to every bearer token: project tokens hold
+	// no permission, and it is not among the provisioningRoutes.
 	r.Group(func(r chi.Router) {
 		r.Use(ro.requireSessionAuth)
 

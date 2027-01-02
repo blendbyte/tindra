@@ -1097,7 +1097,7 @@ func TestUpdateProjectPrivacy_withScrubPatterns(t *testing.T) {
 
 	body := bytes.NewBufferString(`{
 		"scrub_fields": ["password", "api_key"],
-		"scrub_patterns": [{"name":"credit-card","pattern":"\\d{16}","builtin":false}]
+		"scrub_patterns": [{"name":"credit-card","pattern":"\\d{16}","builtin":false,"enabled":true}]
 	}`)
 	req := httptest.NewRequest(http.MethodPatch,
 		fmt.Sprintf("/api/projects/%s/privacy", p.ID), body)

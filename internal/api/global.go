@@ -217,6 +217,8 @@ func (ro *router) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Slug string `json:"slug"`
 		// TeamIDs optionally attaches the new project to these teams from the start.
 		TeamIDs []string `json:"team_ids"`
+		// Scrubbing applies from the first event when it is set here.
+		scrubSettings
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.Slug == "" {
 		http.Error(w, "name and slug required", http.StatusBadRequest)
@@ -228,6 +230,10 @@ func (ro *router) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validUUIDs(req.TeamIDs) {
 		http.Error(w, "team_ids must be an array of team ids", http.StatusBadRequest)
+		return
+	}
+	if err := req.normalize(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if lim := ro.projectLimit.Load(); lim > 0 {
@@ -242,13 +248,13 @@ func (ro *router) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var p *storage.Project
-	var err error
-	if len(req.TeamIDs) > 0 {
-		p, err = storage.CreateProjectForTeams(r.Context(), ro.pool, req.Slug, req.Name, req.TeamIDs)
-	} else {
-		p, err = storage.CreateProject(r.Context(), ro.pool, req.Slug, req.Name)
-	}
+	p, err := storage.CreateConfiguredProject(r.Context(), ro.pool, storage.NewProject{
+		Slug:          req.Slug,
+		Name:          req.Name,
+		TeamIDs:       req.TeamIDs,
+		ScrubFields:   req.ScrubFields,
+		ScrubPatterns: req.ScrubPatterns,
+	})
 	if errors.Is(err, storage.ErrUnknownReference) {
 		http.Error(w, "unknown team", http.StatusBadRequest)
 		return
@@ -264,10 +270,11 @@ func (ro *router) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry := storage.AuditEntry{
-		EventType: "project.created",
-		ActorID:   actorFromContext(r.Context()),
-		TargetID:  &p.ID,
-		IP:        r.RemoteAddr,
+		EventType:  "project.created",
+		ActorID:    actorFromContext(r.Context()),
+		ActorToken: auditTokenFromContext(r.Context()),
+		TargetID:   &p.ID,
+		IP:         r.RemoteAddr,
 	}
 	if len(req.TeamIDs) > 0 {
 		entry.Details = map[string]any{"teams": len(uniqueStrings(req.TeamIDs))}
@@ -329,28 +336,32 @@ func (ro *router) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, p)
 }
 
+// scrubSettings is the scrubbing part of a request that creates or updates a project.
+type scrubSettings struct {
+	ScrubFields   []string        `json:"scrub_fields"`
+	ScrubPatterns json.RawMessage `json:"scrub_patterns"`
+}
+
+// normalize replaces missing settings with empty lists and validates the patterns.
+// The error is meant for the client.
+func (s *scrubSettings) normalize() error {
+	if s.ScrubFields == nil {
+		s.ScrubFields = []string{}
+	}
+	if len(s.ScrubPatterns) == 0 {
+		s.ScrubPatterns = json.RawMessage("[]")
+	}
+	return ingest.ValidateScrubPatternsJSON(s.ScrubPatterns)
+}
+
 func (ro *router) handleUpdateProjectPrivacy(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "projectID")
-	var req struct {
-		ScrubFields   []string        `json:"scrub_fields"`
-		ScrubPatterns json.RawMessage `json:"scrub_patterns"`
-	}
+	var req scrubSettings
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if req.ScrubFields == nil {
-		req.ScrubFields = []string{}
-	}
-	if len(req.ScrubPatterns) == 0 {
-		req.ScrubPatterns = json.RawMessage("[]")
-	}
-	var scrubPatterns []ingest.ScrubPattern
-	if err := json.Unmarshal(req.ScrubPatterns, &scrubPatterns); err != nil {
-		http.Error(w, "invalid scrub_patterns", http.StatusBadRequest)
-		return
-	}
-	if err := ingest.ValidateScrubPatterns(scrubPatterns); err != nil {
+	if err := req.normalize(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -1537,19 +1548,54 @@ func (ro *router) handleListAllTokens(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, tokens)
 }
 
-// handleCreateTokenGlobal creates an API token. Requires project_id in the request body.
-func (ro *router) handleCreateTokenGlobal(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name      string `json:"name"`
-		ProjectID string `json:"project_id"`
-		Writable  bool   `json:"writable"`
+// tokenRequest is the body for creating or updating an API token: either a project
+// token (project_id, optionally writable) or a provisioning token (create_projects).
+type tokenRequest struct {
+	Name           string `json:"name"`
+	ProjectID      string `json:"project_id"`
+	Writable       bool   `json:"writable"`
+	CreateProjects bool   `json:"create_projects"`
+}
+
+// decodeTokenRequest reads a tokenRequest, answering 400 when it is not valid.
+func decodeTokenRequest(w http.ResponseWriter, r *http.Request) (tokenRequest, bool) {
+	var req tokenRequest
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err == nil && req.CreateProjects && (req.ProjectID != "" || req.Writable) {
+		http.Error(w, "create_projects cannot be combined with project_id or writable", http.StatusBadRequest)
+		return req, false
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.ProjectID == "" {
+	if err != nil || req.Name == "" || (req.ProjectID == "" && !req.CreateProjects) {
 		http.Error(w, "name and project_id are required", http.StatusBadRequest)
+		return req, false
+	}
+	return req, true
+}
+
+// optionalID returns nil for an empty id, which the database stores as NULL.
+func optionalID(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
+// handleCreateTokenGlobal creates an API token: a project token for project_id, or a
+// provisioning token with create_projects. The route requires manage_projects.
+func (ro *router) handleCreateTokenGlobal(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodeTokenRequest(w, r)
+	if !ok {
 		return
 	}
 
-	token, plaintext, err := storage.CreateAPIToken(r.Context(), ro.pool, req.ProjectID, req.Name, req.Writable)
+	var token *storage.APIToken
+	var plaintext string
+	var err error
+	if req.CreateProjects {
+		token, plaintext, err = storage.CreateProvisioningToken(r.Context(), ro.pool, req.Name)
+	} else {
+		token, plaintext, err = storage.CreateAPIToken(r.Context(), ro.pool, req.ProjectID, req.Name, req.Writable)
+	}
 	if pgErrorCode(err) == "23503" || pgErrorCode(err) == "22P02" {
 		// The project does not exist, or project_id is not even a UUID.
 		http.Error(w, "unknown project", http.StatusBadRequest)
@@ -1563,10 +1609,10 @@ func (ro *router) handleCreateTokenGlobal(w http.ResponseWriter, r *http.Request
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
 		EventType: "token.created",
 		ActorID:   actorFromContext(r.Context()),
-		ProjectID: &req.ProjectID,
+		ProjectID: optionalID(token.ProjectID),
 		TargetID:  &token.ID,
 		IP:        r.RemoteAddr,
-		Details:   map[string]any{"name": token.Name},
+		Details:   map[string]any{"name": token.Name, "create_projects": token.CreateProjects},
 	})
 
 	writeJSONStatus(w, http.StatusCreated, struct {
@@ -1575,19 +1621,22 @@ func (ro *router) handleCreateTokenGlobal(w http.ResponseWriter, r *http.Request
 	}{Token: plaintext, Meta: token})
 }
 
-// handleUpdateTokenGlobal updates an API token's name, project, and writable flag.
+// handleUpdateTokenGlobal updates a project token's name, project, and writable flag,
+// or the name of a provisioning token. A token never changes from one to the other:
+// that answers 404.
 func (ro *router) handleUpdateTokenGlobal(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "tokenID")
-	var req struct {
-		Name      string `json:"name"`
-		ProjectID string `json:"project_id"`
-		Writable  bool   `json:"writable"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.ProjectID == "" {
-		http.Error(w, "name and project_id are required", http.StatusBadRequest)
+	req, ok := decodeTokenRequest(w, r)
+	if !ok {
 		return
 	}
-	token, err := storage.UpdateAPIToken(r.Context(), ro.pool, id, req.Name, req.ProjectID, req.Writable)
+	var token *storage.APIToken
+	var err error
+	if req.CreateProjects {
+		token, err = storage.RenameProvisioningToken(r.Context(), ro.pool, id, req.Name)
+	} else {
+		token, err = storage.UpdateAPIToken(r.Context(), ro.pool, id, req.Name, req.ProjectID, req.Writable)
+	}
 	if err != nil {
 		slog.Error("update api token", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -1600,7 +1649,7 @@ func (ro *router) handleUpdateTokenGlobal(w http.ResponseWriter, r *http.Request
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
 		EventType: "token.updated",
 		ActorID:   actorFromContext(r.Context()),
-		ProjectID: &token.ProjectID,
+		ProjectID: optionalID(token.ProjectID),
 		TargetID:  &id,
 		IP:        r.RemoteAddr,
 		Details:   map[string]any{"name": token.Name, "writable": token.Writable},

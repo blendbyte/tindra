@@ -42,6 +42,12 @@ func (ro *router) handleListTeams(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	if actorFromContext(r.Context()) == nil {
+		// As in redactRuleRecipients, user IDs are not for API tokens to see.
+		for _, team := range teams {
+			team.MemberIDs = []string{}
+		}
+	}
 	writeJSON(w, teams)
 }
 

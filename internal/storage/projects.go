@@ -32,30 +32,35 @@ type Project struct {
 	TxCount          int64     `json:"tx_count"`
 }
 
-func CreateProject(ctx context.Context, pool *pgxpool.Pool, slug, name string) (*Project, error) {
-	key, err := generatePublicKey()
-	if err != nil {
-		return nil, fmt.Errorf("generate key: %w", err)
-	}
-	var p Project
-	err = pool.QueryRow(ctx, `
-		INSERT INTO projects (slug, name, public_key)
-		VALUES ($1, $2, $3)
-		RETURNING id, slug, name, public_key, passthrough_dsn, scrub_fields, scrub_patterns, profiling_enabled, created_at
-	`, slug, name, key).Scan(&p.ID, &p.Slug, &p.Name, &p.PublicKey, &p.PassthroughDSN, &p.ScrubFields, &p.ScrubPatterns, &p.ProfilingEnabled, &p.CreatedAt)
-	if err != nil {
-		return nil, fmt.Errorf("insert: %w", err)
-	}
-	return &p, nil
+// NewProject describes a project to create. TeamIDs, ScrubFields and ScrubPatterns
+// are optional.
+type NewProject struct {
+	Slug          string
+	Name          string
+	TeamIDs       []string
+	ScrubFields   []string
+	ScrubPatterns json.RawMessage
 }
 
-// CreateProjectForTeams creates a project attached to the given teams from the start,
-// so it is never visible to a restricted user outside those teams, not even briefly.
+// CreateProject creates a project without teams or scrubbing.
+func CreateProject(ctx context.Context, pool *pgxpool.Pool, slug, name string) (*Project, error) {
+	return CreateConfiguredProject(ctx, pool, NewProject{Slug: slug, Name: name})
+}
+
+// CreateConfiguredProject creates a project with its teams and scrubbing in one
+// transaction, so it is never visible to a restricted user outside those teams and
+// never receives events unscrubbed, not even briefly.
 // It returns ErrUnknownReference when a team does not exist.
-func CreateProjectForTeams(ctx context.Context, pool *pgxpool.Pool, slug, name string, teamIDs []string) (*Project, error) {
+func CreateConfiguredProject(ctx context.Context, pool *pgxpool.Pool, np NewProject) (*Project, error) {
 	key, err := generatePublicKey()
 	if err != nil {
 		return nil, fmt.Errorf("generate key: %w", err)
+	}
+	if np.ScrubFields == nil {
+		np.ScrubFields = []string{}
+	}
+	if len(np.ScrubPatterns) == 0 {
+		np.ScrubPatterns = json.RawMessage("[]")
 	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -64,21 +69,23 @@ func CreateProjectForTeams(ctx context.Context, pool *pgxpool.Pool, slug, name s
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var p Project
 	err = tx.QueryRow(ctx, `
-		INSERT INTO projects (slug, name, public_key)
-		VALUES ($1, $2, $3)
+		INSERT INTO projects (slug, name, public_key, scrub_fields, scrub_patterns)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, slug, name, public_key, passthrough_dsn, scrub_fields, scrub_patterns, profiling_enabled, created_at
-	`, slug, name, key).Scan(&p.ID, &p.Slug, &p.Name, &p.PublicKey, &p.PassthroughDSN, &p.ScrubFields, &p.ScrubPatterns, &p.ProfilingEnabled, &p.CreatedAt)
+	`, np.Slug, np.Name, key, np.ScrubFields, np.ScrubPatterns).Scan(&p.ID, &p.Slug, &p.Name, &p.PublicKey, &p.PassthroughDSN, &p.ScrubFields, &p.ScrubPatterns, &p.ProfilingEnabled, &p.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("insert: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO project_teams (project_id, team_id)
-		SELECT $1, t FROM unnest($2::uuid[]) AS t
-	`, p.ID, uniqueIDs(teamIDs)); err != nil {
-		if isForeignKeyViolation(err) {
-			return nil, ErrUnknownReference
+	if len(np.TeamIDs) > 0 {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO project_teams (project_id, team_id)
+			SELECT $1, t FROM unnest($2::uuid[]) AS t
+		`, p.ID, uniqueIDs(np.TeamIDs)); err != nil {
+			if isForeignKeyViolation(err) {
+				return nil, ErrUnknownReference
+			}
+			return nil, fmt.Errorf("insert project teams: %w", err)
 		}
-		return nil, fmt.Errorf("insert project teams: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
