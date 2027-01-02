@@ -1,7 +1,7 @@
 import { ref, computed, onMounted, onUnmounted, type Ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { ApiError, apiFetch } from '@/api/client'
-import type { AlertImpact, Project, ServerSettings, Team, User } from '@/api/types'
+import type { AlertImpact, ApiToken, Project, ServerSettings, Team, User } from '@/api/types'
 import { useConfirm, type ConfirmOptions } from '@/composables/useConfirm'
 import { useMe } from '@/composables/useMe'
 import { useTimezone } from '@/composables/useTimezone'
@@ -35,6 +35,20 @@ export function useProjectByID(projects: Ref<Project[]>) {
     for (const p of projects.value) m.set(p.id, p)
     return m
   })
+}
+
+// What an API token may do. The token list and the token forms use the same words.
+export type TokenAccess = 'read' | 'write' | 'create'
+
+export const TOKEN_ACCESS: Record<TokenAccess, { label: string; hint: string }> = {
+  read: { label: 'Read only', hint: 'Reads issues, events and logs of one project.' },
+  write: { label: 'Read / Write', hint: 'Reads one project, updates its issues and uploads its source maps.' },
+  create: { label: 'Create projects', hint: 'Creates projects, and monitors in any project. It cannot change existing projects or read events.' },
+}
+
+export function tokenAccess(t: ApiToken): TokenAccess {
+  if (t.create_projects) return 'create'
+  return t.writable ? 'write' : 'read'
 }
 
 // The user list. With projectIds, a people picker: only the users who see all of

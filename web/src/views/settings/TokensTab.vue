@@ -6,7 +6,8 @@ import { useClipboard } from '@/composables/useClipboard'
 import { apiFetch } from '@/api/client'
 import type { ApiToken } from '@/api/types'
 import Icon from '@/components/Icon.vue'
-import { useFormatDate, usePermissions, useProjectByID, useProjects, useRowMenu } from './shared'
+import TokenAccessFields from './TokenAccessFields.vue'
+import { TOKEN_ACCESS, tokenAccess, useFormatDate, usePermissions, useProjectByID, useProjects, useRowMenu, type TokenAccess } from './shared'
 
 const { show: showToast } = useToast()
 const { copy } = useClipboard()
@@ -19,17 +20,25 @@ const { openMenuId, toggleUserMenu, closeUserMenus } = useRowMenu()
 
 const showTokenForm = ref(false)
 const newTokenName = ref('')
-const newTokenProject = ref('')
-const newTokenWritable = ref(false)
-const newTokenProvisioning = ref(false)
+const newTokenAccess = ref<TokenAccess>('read')
+const pickedProject = ref('')
+// The first project until one is picked, so the form shows what it will submit.
+const newTokenProject = computed({
+  get: () => pickedProject.value || (projects.value[0]?.id ?? ''),
+  set: (id) => { pickedProject.value = id },
+})
+const canCreate = computed(() => !!newTokenName.value.trim() && (newTokenAccess.value === 'create' || !!newTokenProject.value))
 const flashToken = ref<string | null>(null)
+
+function resetTokenForm() {
+  newTokenName.value = ''
+  newTokenAccess.value = 'read'
+  pickedProject.value = ''
+}
 
 function closeTokenForm() {
   showTokenForm.value = false
-  newTokenName.value = ''
-  newTokenProject.value = ''
-  newTokenWritable.value = false
-  newTokenProvisioning.value = false
+  resetTokenForm()
   flashToken.value = null
 }
 
@@ -44,6 +53,11 @@ type TokenBody =
   | { name: string; project_id: string; writable: boolean }
   | { name: string; create_projects: true }
 
+function tokenBody(name: string, access: TokenAccess, project_id: string): TokenBody {
+  if (access === 'create') return { name, create_projects: true }
+  return { name, project_id, writable: access === 'write' }
+}
+
 const { mutate: createToken, isPending: creatingToken } = useMutation({
   mutationFn: (body: TokenBody) =>
     apiFetch<{ token: string; meta: ApiToken }>('/api/tokens', {
@@ -53,10 +67,7 @@ const { mutate: createToken, isPending: creatingToken } = useMutation({
   onSuccess: (data) => {
     if (!data) return
     flashToken.value = data.token
-    newTokenName.value = ''
-    newTokenProject.value = ''
-    newTokenWritable.value = false
-    newTokenProvisioning.value = false
+    resetTokenForm()
     qc.invalidateQueries({ queryKey: ['tokens'] })
   },
   onError: (err) => {
@@ -79,13 +90,13 @@ const { mutate: revokeToken } = useMutation({
 const editingToken = ref<ApiToken | null>(null)
 const editTokenName = ref('')
 const editTokenProject = ref('')
-const editTokenWritable = ref(false)
+const editTokenAccess = ref<TokenAccess>('read')
 
 function openEditToken(t: ApiToken) {
   editingToken.value = t
   editTokenName.value = t.name
   editTokenProject.value = t.project_id
-  editTokenWritable.value = t.writable
+  editTokenAccess.value = tokenAccess(t)
   closeUserMenus()
 }
 
@@ -111,31 +122,15 @@ const { mutate: updateToken, isPending: updatingToken } = useMutation({
 
 function submitEditToken(e: Event) {
   e.preventDefault()
-  if (!editingToken.value || !editTokenName.value.trim()) return
-  if (editingToken.value.create_projects) {
-    updateToken({ id: editingToken.value.id, name: editTokenName.value.trim(), create_projects: true })
-    return
-  }
-  if (!editTokenProject.value) return
-  updateToken({
-    id: editingToken.value.id,
-    name: editTokenName.value.trim(),
-    project_id: editTokenProject.value,
-    writable: editTokenWritable.value,
-  })
+  const name = editTokenName.value.trim()
+  if (!editingToken.value || !name) return
+  updateToken({ id: editingToken.value.id, ...tokenBody(name, editTokenAccess.value, editTokenProject.value) })
 }
 
 function submitCreate(e: Event) {
   e.preventDefault()
-  const name = newTokenName.value.trim()
-  if (!name) return
-  if (newTokenProvisioning.value) {
-    createToken({ name, create_projects: true })
-    return
-  }
-  const pid = newTokenProject.value || (projects.value[0]?.id ?? '')
-  if (!pid) return
-  createToken({ name, project_id: pid, writable: newTokenWritable.value })
+  if (!canCreate.value) return
+  createToken(tokenBody(newTokenName.value.trim(), newTokenAccess.value, newTokenProject.value))
 }
 
 async function copyFlash() {
@@ -183,38 +178,23 @@ function revoke(id: string, name: string) {
       </template>
       <template v-else>
         <div class="proj-config-grid">
-          <div v-if="projects.length > 1 && !newTokenProvisioning" class="field">
-            <label class="field__label">Project</label>
-            <select v-model="newTokenProject" class="field__input">
-              <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-            </select>
-          </div>
           <div class="field">
-            <label class="field__label">Token name</label>
+            <label class="field__label" for="new-token-name">Token name</label>
             <input
+              id="new-token-name"
               v-model="newTokenName"
               class="field__input"
               placeholder="e.g. CI sourcemap upload"
               autofocus
             />
           </div>
-          <div class="field" style="grid-column: 1 / -1">
-            <label class="field__label">Access</label>
-            <label v-if="!newTokenProvisioning" class="privacy-check">
-              <input type="checkbox" v-model="newTokenWritable" />
-              <span>Allow writes (MCP actions, issue updates)</span>
-            </label>
-            <label class="privacy-check">
-              <input type="checkbox" v-model="newTokenProvisioning" data-test="provisioning" />
-              <span>Create projects (and monitors in any project; cannot change existing projects or read events)</span>
-            </label>
-          </div>
+          <TokenAccessFields v-model:access="newTokenAccess" v-model:project-id="newTokenProject" :projects="projects" />
         </div>
         <div style="display: flex; gap: 8px; margin-top: 14px">
           <button
             type="submit"
             class="btn btn--primary"
-            :disabled="!newTokenName.trim() || creatingToken"
+            :disabled="!canCreate || creatingToken"
           >
             <Icon name="plus" :size="12" />
             {{ creatingToken ? 'Creating…' : 'Create token' }}
@@ -240,8 +220,8 @@ function revoke(id: string, name: string) {
     <tbody>
       <tr v-for="t in tokens" :key="t.id">
         <td>{{ t.name }}</td>
-        <td v-if="projects.length > 1" class="muted">{{ t.create_projects ? 'All projects' : projectByID.get(t.project_id)?.name ?? '–' }}</td>
-        <td class="muted">{{ t.create_projects ? 'Create projects' : t.writable ? 'Read / Write' : 'Read only' }}</td>
+        <td v-if="projects.length > 1" class="muted">{{ projectByID.get(t.project_id)?.name ?? '–' }}</td>
+        <td class="muted">{{ TOKEN_ACCESS[tokenAccess(t)].label }}</td>
         <td class="muted">{{ formatDate(t.created_at) }}</td>
         <td class="muted">{{ t.last_used_at ? formatDate(t.last_used_at) : 'Never' }}</td>
         <td class="muted">{{ t.expires_at ? formatDate(t.expires_at) : 'Never' }}</td>
@@ -282,24 +262,12 @@ function revoke(id: string, name: string) {
   <div v-if="editingToken" class="token-edit-panel">
     <form @submit="submitEditToken">
       <div class="token-edit-panel__title">Edit token</div>
-      <div class="fields-grid" style="margin-top: 12px">
+      <div class="proj-config-grid" style="margin-top: 12px">
         <div class="field">
-          <label class="field__label">Name</label>
-          <input v-model="editTokenName" class="field__input" type="text" placeholder="Token name" required />
+          <label class="field__label" for="edit-token-name">Token name</label>
+          <input id="edit-token-name" v-model="editTokenName" class="field__input" type="text" placeholder="Token name" required />
         </div>
-        <div class="field" v-if="projects.length > 1 && !editingToken.create_projects">
-          <label class="field__label">Project</label>
-          <select v-model="editTokenProject" class="field__input">
-            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-          </select>
-        </div>
-        <div v-if="!editingToken.create_projects" class="field">
-          <label class="field__label">Access</label>
-          <label class="checkbox-label">
-            <input type="checkbox" v-model="editTokenWritable" />
-            Read / Write (uncheck for read-only)
-          </label>
-        </div>
+        <TokenAccessFields v-model:access="editTokenAccess" v-model:project-id="editTokenProject" :projects="projects" editing />
       </div>
       <div style="display: flex; gap: 8px; margin-top: 14px">
         <button type="submit" class="btn btn--primary" :disabled="updatingToken">

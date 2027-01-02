@@ -327,9 +327,44 @@ input[type="checkbox"]:checked::before,
 input[type="checkbox"]:indeterminate::before { transform: scale(1); }
 input[type="checkbox"]:disabled { cursor: default; opacity: 0.4; }
 
+/* Radios are the round counterpart: the same hairline, with a violet dot. */
+input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex-shrink: 0;
+  vertical-align: middle;
+  border: 1px solid var(--text-3);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+input[type="radio"]::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: scale(0);
+  transition: transform 120ms ease;
+}
+input[type="radio"]:hover:not(:disabled) { border-color: var(--text-2); }
+input[type="radio"]:checked,
+input[type="radio"]:checked:hover:not(:disabled) { border-color: var(--accent); }
+input[type="radio"]:checked::before { transform: scale(1); }
+input[type="radio"]:focus-visible { border-radius: 50%; }
+input[type="radio"]:disabled { cursor: default; }
+
 @media (prefers-reduced-motion: reduce) {
   input[type="checkbox"],
-  input[type="checkbox"]::before { transition: none; }
+  input[type="checkbox"]::before,
+  input[type="radio"],
+  input[type="radio"]::before { transition: none; }
 }
 
 a { color: inherit; text-decoration: none; }
@@ -4067,6 +4102,7 @@ input.row-check {
 }
 .field__input:focus { border-color: var(--accent); background: var(--bg); }
 .field__input::placeholder { color: var(--text-3); }
+.field__input:disabled { cursor: default; opacity: 0.5; }
 .field__hint { font-size: var(--text-xs); color: var(--text-3); margin-top: 4px; }
 
 .login__submit {
@@ -6663,6 +6699,20 @@ select.field__input {
   color: var(--text-3);
   font-weight: 400;
 }
+/* One of several options, each with a hint under its name. */
+.radio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.radio-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.radio-row input { margin-top: 3px; }
+.radio-row--disabled { cursor: default; opacity: 0.5; }
 .toggle {
   flex: 0 0 auto;
   width: 36px;

@@ -243,31 +243,38 @@ describe('provisioning tokens', () => {
   it('creates one without a project, even when no project exists yet', async () => {
     const wrapper = mountTab()
     await openCreateForm(wrapper)
-    await wrapper.find('[data-test="provisioning"]').setValue(true)
+    await wrapper.find('.proj-card--form input[value="create"]').setValue(true)
     await wrapper.find('.proj-card--form input.field__input').setValue('Deploy pipeline')
     await wrapper.find('.proj-card--form').trigger('submit')
     expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'Deploy pipeline', create_projects: true })
   })
 
-  it('hides the project and write options', async () => {
-    mockQueries({ projects: [p1, { ...p1, id: 'p2' }] })
+  it('disables the project and brings the picked one back for project access', async () => {
+    mockQueries({ projects: [p1, { ...p1, id: 'p2', name: 'Shop' }] })
     const wrapper = mountTab()
     await openCreateForm(wrapper)
-    expect(wrapper.find('.proj-card--form select').exists()).toBe(true)
-    await wrapper.find('[data-test="provisioning"]').setValue(true)
-    expect(wrapper.find('.proj-card--form select').exists()).toBe(false)
-    expect(wrapper.findAll('.proj-card--form input[type="checkbox"]')).toHaveLength(1)
+    const select = wrapper.find<HTMLSelectElement>('.proj-card--form select')
+    await select.setValue('p2')
+    await wrapper.find('.proj-card--form input[value="create"]').setValue(true)
+    expect(select.element.disabled).toBe(true)
+    expect(select.element.selectedOptions[0]!.text).toBe('Not tied to a project')
+    await wrapper.find('.proj-card--form input[value="write"]').setValue(true)
+    expect(select.element.disabled).toBe(false)
+    expect(select.element.value).toBe('p2')
+    await wrapper.find('.proj-card--form input.field__input').setValue('CI')
+    await wrapper.find('.proj-card--form').trigger('submit')
+    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'CI', project_id: 'p2', writable: true })
   })
 
   it('shows the permission and only lets the name be edited', async () => {
     mockQueries({ tokens: [token], projects: [p1, { ...p1, id: 'p2' }] })
     const wrapper = mountTab()
     expect(wrapper.find('.token-table').text()).toContain('Create projects')
-    expect(wrapper.find('.token-table').text()).toContain('All projects')
     await openTokenMenu(wrapper)
     await wrapper.findAll('.user-menu__item').find(b => b.text().includes('Edit'))!.trigger('click')
-    expect(wrapper.find('.token-edit-panel select').exists()).toBe(false)
-    expect(wrapper.find('.token-edit-panel input[type="checkbox"]').exists()).toBe(false)
+    expect(wrapper.find<HTMLSelectElement>('.token-edit-panel select').element.disabled).toBe(true)
+    const enabled = wrapper.findAll<HTMLInputElement>('.token-edit-panel input[type="radio"]').filter(i => !i.element.disabled)
+    expect(enabled.map(i => i.element.value)).toEqual(['create'])
     await wrapper.find('.token-edit-panel input[type="text"]').setValue('Renamed')
     await wrapper.find('.token-edit-panel form').trigger('submit')
     expect(mutations[M.updateToken]!.mutate).toHaveBeenCalledWith({ id: 'tok-p', name: 'Renamed', create_projects: true })
@@ -275,23 +282,18 @@ describe('provisioning tokens', () => {
 })
 
 describe('token project scope', () => {
-  const findBtn = (wrapper: ReturnType<typeof mountTab>, text: string) => wrapper.findAll('button').find(b => b.text().includes(text))
-
-  it('token form shows project select when multiple projects exist', async () => {
-    const p1 = { id: 'p1', name: 'App 1', slug: 'app-1', public_key: 'k1', event_count: 0, event_limit: 0, passthrough_dsn: null }
-    const p2 = { id: 'p2', name: 'App 2', slug: 'app-2', public_key: 'k2', event_count: 0, event_limit: 0, passthrough_dsn: null }
-    mockQueries({ projects: [p1, p2] })
+  it('shows the project the token will get before one is picked', async () => {
+    mockQueries({ projects: [p1, { ...p1, id: 'p2', name: 'Shop' }] })
     const wrapper = mountTab()
-    const createTokenBtn = findBtn(wrapper, 'Create token')
-    expect(createTokenBtn).toBeDefined()
-    await createTokenBtn!.trigger('click')
-    const projectSelect = wrapper.find('select.field__input')
-    expect(projectSelect.exists()).toBe(true)
-    await projectSelect.setValue('p2')
-    expect((projectSelect.element as HTMLSelectElement).value).toBe('p2')
-    const writableCheck = wrapper.find('input[type="checkbox"]')
-    await writableCheck.setValue(true)
-    expect((writableCheck.element as HTMLInputElement).checked).toBe(true)
-    expect(wrapper.find('.proj-card--form').exists()).toBe(true)
+    await submitNewToken(wrapper, 'CI')
+    expect(wrapper.find<HTMLSelectElement>('.proj-card--form select').element.value).toBe('p1')
+    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'CI', project_id: 'p1', writable: false })
+  })
+
+  it('cannot create a project token without a project', async () => {
+    const wrapper = mountTab()
+    await submitNewToken(wrapper, 'CI')
+    expect(wrapper.find<HTMLButtonElement>('.proj-card--form button[type="submit"]').element.disabled).toBe(true)
+    expect(mutations[M.createToken]!.mutate).not.toHaveBeenCalled()
   })
 })
