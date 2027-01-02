@@ -1132,11 +1132,12 @@ func (ro *router) mcpUpdateIssue(ctx context.Context, args map[string]any) (stri
 			return "", mcpToolError{"issue not found"}
 		}
 		storage.WriteAuditLog(ro.pool, storage.AuditEntry{
-			EventType: "issue.status_changed",
-			ActorID:   actor,
-			ProjectID: &issue.ProjectID,
-			TargetID:  &id,
-			Details:   map[string]any{"status": status},
+			EventType:  "issue.status_changed",
+			ActorID:    actor,
+			ActorToken: auditTokenFromContext(ctx),
+			ProjectID:  &issue.ProjectID,
+			TargetID:   &id,
+			Details:    map[string]any{"status": status},
 		})
 		if err := storage.InsertIssueHistory(ctx, ro.pool, storage.IssueHistoryEntry{
 			IssueID:   id,
@@ -1221,9 +1222,10 @@ func (ro *router) mcpBulkUpdateIssues(ctx context.Context, args map[string]any) 
 	}
 	actor := actorFromContext(ctx)
 	storage.WriteAuditLog(ro.pool, storage.AuditEntry{
-		EventType: "issue.bulk_status_changed",
-		ActorID:   actor,
-		Details:   map[string]any{"status": status, "count": len(updated)},
+		EventType:  "issue.bulk_status_changed",
+		ActorID:    actor,
+		ActorToken: auditTokenFromContext(ctx),
+		Details:    map[string]any{"status": status, "count": len(updated)},
 	})
 	now := time.Now().UTC()
 	entries := make([]storage.IssueHistoryEntry, 0, len(updated))

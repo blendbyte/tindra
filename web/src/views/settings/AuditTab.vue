@@ -75,7 +75,7 @@ function actionKindOf(action: string) {
       <span class="audit-row__kind" :class="`audit-row__kind--${actionKindOf(row.event_type)}`">
         {{ actionKindOf(row.event_type) }}
       </span>
-      <span class="audit-row__actor">{{ row.actor_email ?? 'system' }}</span>
+      <span class="audit-row__actor">{{ row.actor_email ?? (row.actor_token_name ? `Token: ${row.actor_token_name}` : 'system') }}</span>
       <span class="audit-row__action mono">{{ row.event_type }}</span>
       <span class="audit-row__ip mono">{{ row.ip }}</span>
     </div>

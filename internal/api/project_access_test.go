@@ -81,7 +81,7 @@ func projectInTeams(t *testing.T, teams ...*storage.Team) (*storage.Project, *st
 	t.Helper()
 	ctx := context.Background()
 	slug := "team-" + uuid.NewString()
-	p, err := storage.CreateProjectForTeams(ctx, testPool, slug, slug, teamIDs(teams...))
+	p, err := storage.CreateConfiguredProject(ctx, testPool, storage.NewProject{Slug: slug, Name: slug, TeamIDs: teamIDs(teams...)})
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = testPool.Exec(context.Background(), "DELETE FROM projects WHERE id=$1", p.ID) })
 	issue, _, _, err := storage.UpsertIssue(ctx, testPool, p.ID, "fp-"+slug, "Secret "+slug, "error", "error", "", "", time.Now())

@@ -21,6 +21,7 @@ const showTokenForm = ref(false)
 const newTokenName = ref('')
 const newTokenProject = ref('')
 const newTokenWritable = ref(false)
+const newTokenProvisioning = ref(false)
 const flashToken = ref<string | null>(null)
 
 function closeTokenForm() {
@@ -28,6 +29,7 @@ function closeTokenForm() {
   newTokenName.value = ''
   newTokenProject.value = ''
   newTokenWritable.value = false
+  newTokenProvisioning.value = false
   flashToken.value = null
 }
 
@@ -37,11 +39,16 @@ const { data: tokensData } = useQuery({
 })
 const tokens = computed(() => tokensData.value ?? [])
 
+// A token either works inside one project or creates projects, never both.
+type TokenBody =
+  | { name: string; project_id: string; writable: boolean }
+  | { name: string; create_projects: true }
+
 const { mutate: createToken, isPending: creatingToken } = useMutation({
-  mutationFn: ({ name, project_id, writable }: { name: string; project_id: string; writable: boolean }) =>
+  mutationFn: (body: TokenBody) =>
     apiFetch<{ token: string; meta: ApiToken }>('/api/tokens', {
       method: 'POST',
-      body: JSON.stringify({ name, project_id, writable }),
+      body: JSON.stringify(body),
     }),
   onSuccess: (data) => {
     if (!data) return
@@ -49,6 +56,7 @@ const { mutate: createToken, isPending: creatingToken } = useMutation({
     newTokenName.value = ''
     newTokenProject.value = ''
     newTokenWritable.value = false
+    newTokenProvisioning.value = false
     qc.invalidateQueries({ queryKey: ['tokens'] })
   },
   onError: (err) => {
@@ -86,10 +94,10 @@ function closeEditToken() {
 }
 
 const { mutate: updateToken, isPending: updatingToken } = useMutation({
-  mutationFn: ({ id, name, project_id, writable }: { id: string; name: string; project_id: string; writable: boolean }) =>
+  mutationFn: ({ id, ...body }: { id: string } & TokenBody) =>
     apiFetch<ApiToken>(`/api/tokens/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ name, project_id, writable }),
+      body: JSON.stringify(body),
     }),
   onSuccess: () => {
     qc.invalidateQueries({ queryKey: ['tokens'] })
@@ -103,7 +111,12 @@ const { mutate: updateToken, isPending: updatingToken } = useMutation({
 
 function submitEditToken(e: Event) {
   e.preventDefault()
-  if (!editingToken.value || !editTokenName.value.trim() || !editTokenProject.value) return
+  if (!editingToken.value || !editTokenName.value.trim()) return
+  if (editingToken.value.create_projects) {
+    updateToken({ id: editingToken.value.id, name: editTokenName.value.trim(), create_projects: true })
+    return
+  }
+  if (!editTokenProject.value) return
   updateToken({
     id: editingToken.value.id,
     name: editTokenName.value.trim(),
@@ -114,9 +127,15 @@ function submitEditToken(e: Event) {
 
 function submitCreate(e: Event) {
   e.preventDefault()
+  const name = newTokenName.value.trim()
+  if (!name) return
+  if (newTokenProvisioning.value) {
+    createToken({ name, create_projects: true })
+    return
+  }
   const pid = newTokenProject.value || (projects.value[0]?.id ?? '')
-  if (!newTokenName.value.trim() || !pid) return
-  createToken({ name: newTokenName.value.trim(), project_id: pid, writable: newTokenWritable.value })
+  if (!pid) return
+  createToken({ name, project_id: pid, writable: newTokenWritable.value })
 }
 
 async function copyFlash() {
@@ -164,7 +183,7 @@ function revoke(id: string, name: string) {
       </template>
       <template v-else>
         <div class="proj-config-grid">
-          <div v-if="projects.length > 1" class="field">
+          <div v-if="projects.length > 1 && !newTokenProvisioning" class="field">
             <label class="field__label">Project</label>
             <select v-model="newTokenProject" class="field__input">
               <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
@@ -181,9 +200,13 @@ function revoke(id: string, name: string) {
           </div>
           <div class="field" style="grid-column: 1 / -1">
             <label class="field__label">Access</label>
-            <label class="privacy-check">
+            <label v-if="!newTokenProvisioning" class="privacy-check">
               <input type="checkbox" v-model="newTokenWritable" />
               <span>Allow writes (MCP actions, issue updates)</span>
+            </label>
+            <label class="privacy-check">
+              <input type="checkbox" v-model="newTokenProvisioning" data-test="provisioning" />
+              <span>Create projects (and monitors in any project; cannot change existing projects or read events)</span>
             </label>
           </div>
         </div>
@@ -217,8 +240,8 @@ function revoke(id: string, name: string) {
     <tbody>
       <tr v-for="t in tokens" :key="t.id">
         <td>{{ t.name }}</td>
-        <td v-if="projects.length > 1" class="muted">{{ projectByID.get(t.project_id)?.name ?? '–' }}</td>
-        <td class="muted">{{ t.writable ? 'Read / Write' : 'Read only' }}</td>
+        <td v-if="projects.length > 1" class="muted">{{ t.create_projects ? 'All projects' : projectByID.get(t.project_id)?.name ?? '–' }}</td>
+        <td class="muted">{{ t.create_projects ? 'Create projects' : t.writable ? 'Read / Write' : 'Read only' }}</td>
         <td class="muted">{{ formatDate(t.created_at) }}</td>
         <td class="muted">{{ t.last_used_at ? formatDate(t.last_used_at) : 'Never' }}</td>
         <td class="muted">{{ t.expires_at ? formatDate(t.expires_at) : 'Never' }}</td>
@@ -264,13 +287,13 @@ function revoke(id: string, name: string) {
           <label class="field__label">Name</label>
           <input v-model="editTokenName" class="field__input" type="text" placeholder="Token name" required />
         </div>
-        <div class="field" v-if="projects.length > 1">
+        <div class="field" v-if="projects.length > 1 && !editingToken.create_projects">
           <label class="field__label">Project</label>
           <select v-model="editTokenProject" class="field__input">
             <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
         </div>
-        <div class="field">
+        <div v-if="!editingToken.create_projects" class="field">
           <label class="field__label">Access</label>
           <label class="checkbox-label">
             <input type="checkbox" v-model="editTokenWritable" />

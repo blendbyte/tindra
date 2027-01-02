@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -200,14 +201,14 @@ func TestValidateScrubPatterns_empty(t *testing.T) {
 }
 
 func TestValidateScrubPatterns_atLimit(t *testing.T) {
-	patterns := make([]ScrubPattern, MaxScrubPatterns)
+	patterns := slices.Repeat([]ScrubPattern{{Name: "p", Pattern: "x"}}, MaxScrubPatterns)
 	if err := ValidateScrubPatterns(patterns); err != nil {
 		t.Errorf("expected no error at limit of %d, got %v", MaxScrubPatterns, err)
 	}
 }
 
 func TestValidateScrubPatterns_tooMany(t *testing.T) {
-	patterns := make([]ScrubPattern, MaxScrubPatterns+1)
+	patterns := slices.Repeat([]ScrubPattern{{Name: "p", Pattern: "x"}}, MaxScrubPatterns+1)
 	if err := ValidateScrubPatterns(patterns); err == nil {
 		t.Errorf("expected error for %d patterns, got nil", MaxScrubPatterns+1)
 	}
@@ -224,7 +225,7 @@ func TestValidateScrubPatterns_customTooLong(t *testing.T) {
 
 func TestValidateScrubPatterns_builtinSkipsLengthCheck(t *testing.T) {
 	patterns := []ScrubPattern{
-		{Name: "big-builtin", Pattern: strings.Repeat("a", MaxScrubPatternLen+1), Builtin: true},
+		{Name: "email", Pattern: strings.Repeat("a", MaxScrubPatternLen+1), Builtin: true},
 	}
 	if err := ValidateScrubPatterns(patterns); err != nil {
 		t.Errorf("expected builtin to skip length check, got %v", err)
@@ -246,6 +247,35 @@ func TestValidateScrubPatterns_validCustom(t *testing.T) {
 	}
 	if err := ValidateScrubPatterns(patterns); err != nil {
 		t.Errorf("expected no error for valid custom pattern, got %v", err)
+	}
+}
+
+// Every refused list here would otherwise be stored and filter nothing.
+func TestValidateScrubPatternsJSON(t *testing.T) {
+	for _, tc := range []struct{ name, raw, wantErr string }{
+		{"empty list", `[]`, ""},
+		{"builtin on", `[{"name":"email","builtin":true,"enabled":true}]`, ""},
+		{"builtin off", `[{"name":"ip","pattern":"","builtin":true,"enabled":false}]`, ""},
+		{"custom", `[{"name":"card","pattern":"\\d{16}","enabled":true}]`, ""},
+		{"not a list", `"email"`, "invalid scrub_patterns"},
+		{"enabled missing", `[{"name":"email","builtin":true}]`, "must set enabled"},
+		{"enabled null", `[{"name":"email","builtin":true,"enabled":null}]`, "must set enabled"},
+		{"unknown builtin", `[{"name":"emails","builtin":true,"enabled":true}]`, "unknown builtin pattern"},
+		{"builtin forgotten", `[{"name":"email","enabled":true}]`, "is empty"},
+		{"invalid regex", `[{"name":"bad","pattern":"(","enabled":true}]`, "regular expression"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateScrubPatternsJSON(json.RawMessage(tc.raw))
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Errorf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("got error %v, want one containing %q", err, tc.wantErr)
+			}
+		})
 	}
 }
 

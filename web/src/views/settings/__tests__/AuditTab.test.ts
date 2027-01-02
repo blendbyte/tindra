@@ -132,6 +132,12 @@ describe('AuditTab', () => {
       expect(rows[6].find('.audit-row__kind').classes()).toContain('audit-row__kind--other')
     })
 
+    it('names the API token that acted', () => {
+      mockQueries({ audit: [{ ...makeAuditRow('project.created'), actor_id: null, actor_email: null, actor_token_id: 't1', actor_token_name: 'Deploy pipeline' }] })
+      const wrapper = mountTab()
+      expect(wrapper.find('.audit-row__actor').text()).toBe('Token: Deploy pipeline')
+    })
+
     it('clicking audit kind chip changes filter', async () => {
       const wrapper = mountTab()
       const chips = wrapper.findAll('.audit-chip')

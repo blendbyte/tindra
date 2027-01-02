@@ -139,7 +139,7 @@ func TestUpdateProjectPrivacy_invalidRegexInScrubPattern(t *testing.T) {
 
 	// "[invalid" is not a valid Go regex: regexp.Compile returns an error.
 	body := bytes.NewBufferString(
-		`{"scrub_fields":[],"scrub_patterns":[{"name":"bad","pattern":"[invalid","builtin":false}]}`)
+		`{"scrub_fields":[],"scrub_patterns":[{"name":"bad","pattern":"[invalid","builtin":false,"enabled":true}]}`)
 	req := httptest.NewRequest(http.MethodPatch,
 		fmt.Sprintf("/api/projects/%s/privacy", p.ID), body)
 	req.AddCookie(authCookie())
