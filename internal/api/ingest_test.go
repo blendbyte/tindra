@@ -1330,7 +1330,7 @@ func TestHandleGetTransactionFlameGraph_tokenScopedToAnotherProject(t *testing.T
 	}
 	t.Cleanup(func() { testPool.Exec(context.Background(), "DELETE FROM projects WHERE id = $1", other.ID) })
 
-	_, plaintext, err := storage.CreateAPIToken(ctx, testPool, other.ID, "scoped", false)
+	_, plaintext, err := storage.CreateAPIToken(ctx, testPool, other.ID, "scoped", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}

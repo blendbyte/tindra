@@ -1555,7 +1555,15 @@ type tokenRequest struct {
 	ProjectID      string `json:"project_id"`
 	Writable       bool   `json:"writable"`
 	CreateProjects bool   `json:"create_projects"`
+	// ExpiresInDays only applies when creating a token: 0 means it never expires, and
+	// leaving it out means defaultTokenDays.
+	ExpiresInDays *int `json:"expires_in_days"`
 }
+
+const (
+	defaultTokenDays = 365
+	maxTokenDays     = 3650
+)
 
 // decodeTokenRequest reads a tokenRequest, answering 400 when it is not valid.
 func decodeTokenRequest(w http.ResponseWriter, r *http.Request) (tokenRequest, bool) {
@@ -1588,13 +1596,22 @@ func (ro *router) handleCreateTokenGlobal(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	days := defaultTokenDays
+	if req.ExpiresInDays != nil {
+		days = *req.ExpiresInDays
+	}
+	if days < 0 || days > maxTokenDays {
+		http.Error(w, fmt.Sprintf("expires_in_days must be between 0 (never) and %d", maxTokenDays), http.StatusBadRequest)
+		return
+	}
+
 	var token *storage.APIToken
 	var plaintext string
 	var err error
 	if req.CreateProjects {
-		token, plaintext, err = storage.CreateProvisioningToken(r.Context(), ro.pool, req.Name)
+		token, plaintext, err = storage.CreateProvisioningToken(r.Context(), ro.pool, req.Name, days)
 	} else {
-		token, plaintext, err = storage.CreateAPIToken(r.Context(), ro.pool, req.ProjectID, req.Name, req.Writable)
+		token, plaintext, err = storage.CreateAPIToken(r.Context(), ro.pool, req.ProjectID, req.Name, req.Writable, days)
 	}
 	if pgErrorCode(err) == "23503" || pgErrorCode(err) == "22P02" {
 		// The project does not exist, or project_id is not even a UUID.

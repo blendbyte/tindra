@@ -43,7 +43,7 @@ func getBody(t *testing.T, path string, auth func(*http.Request)) string {
 func TestAlertRules_webhookURLRedactedWithoutManageAlerts(t *testing.T) {
 	rule := seedWebhookRule(t)
 	readOnly := makeReadOnlyUser(t, "webhook-redact@example.com")
-	_, token, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "redact-tok", false)
+	_, token, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "redact-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}

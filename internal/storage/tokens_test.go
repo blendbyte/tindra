@@ -30,7 +30,7 @@ func truncateTokens(t *testing.T) {
 func TestCreateAPIToken(t *testing.T) {
 	p := setupProjectForTokens(t)
 
-	token, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, p.ID, "CI deploy", false)
+	token, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, p.ID, "CI deploy", false, 90)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -57,8 +57,8 @@ func TestCreateAPIToken(t *testing.T) {
 func TestCreateAPIToken_plaintextNotRepeated(t *testing.T) {
 	p := setupProjectForTokens(t)
 
-	_, pt1, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "tok1", false)
-	_, pt2, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "tok2", false)
+	_, pt1, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "tok1", false, 90)
+	_, pt2, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "tok2", false, 90)
 	if pt1 == pt2 {
 		t.Error("two tokens must not have the same plaintext")
 	}
@@ -68,8 +68,8 @@ func TestListAPITokens(t *testing.T) {
 	p := setupProjectForTokens(t)
 	truncateTokens(t)
 
-	storage.CreateAPIToken(context.Background(), testPool, p.ID, "A", false)
-	storage.CreateAPIToken(context.Background(), testPool, p.ID, "B", false)
+	storage.CreateAPIToken(context.Background(), testPool, p.ID, "A", false, 90)
+	storage.CreateAPIToken(context.Background(), testPool, p.ID, "B", false, 90)
 
 	tokens, err := storage.ListAPITokens(context.Background(), testPool, p.ID)
 	if err != nil {
@@ -96,7 +96,7 @@ func TestListAPITokens_empty(t *testing.T) {
 func TestDeleteAPIToken(t *testing.T) {
 	p := setupProjectForTokens(t)
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "deleteme", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "deleteme", false, 90)
 
 	deleted, err := storage.DeleteAPIToken(context.Background(), testPool, tok.ID, p.ID)
 	if err != nil {
@@ -124,7 +124,7 @@ func TestDeleteAPIToken_wrongProject(t *testing.T) {
 	p1, _ := storage.CreateProject(context.Background(), testPool, "proj-a", "Proj A")
 	p2, _ := storage.CreateProject(context.Background(), testPool, "proj-b", "Proj B")
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p1.ID, "tok", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p1.ID, "tok", false, 90)
 
 	// Try to delete p1's token while passing p2's project ID
 	deleted, err := storage.DeleteAPIToken(context.Background(), testPool, tok.ID, p2.ID)
@@ -139,7 +139,7 @@ func TestDeleteAPIToken_wrongProject(t *testing.T) {
 func TestGetAPITokenByHash(t *testing.T) {
 	p := setupProjectForTokens(t)
 
-	_, plaintext, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "lookup", false)
+	_, plaintext, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "lookup", false, 90)
 	hash := storage.HashAPIToken(plaintext)
 
 	tok, err := storage.GetAPITokenByHash(context.Background(), testPool, hash)
@@ -165,7 +165,7 @@ func TestGetAPITokenByHash_notFound(t *testing.T) {
 func TestTouchAPIToken(t *testing.T) {
 	p := setupProjectForTokens(t)
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "touch-me", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "touch-me", false, 90)
 	if tok.LastUsedAt != nil {
 		t.Error("last_used_at should be nil before touch")
 	}
@@ -214,9 +214,9 @@ func TestListAllAPITokens_acrossProjects(t *testing.T) {
 	p1, _ := storage.CreateProject(context.Background(), testPool, "all-tok-p1", "P1")
 	p2, _ := storage.CreateProject(context.Background(), testPool, "all-tok-p2", "P2")
 
-	storage.CreateAPIToken(context.Background(), testPool, p1.ID, "tok-a", false)
-	storage.CreateAPIToken(context.Background(), testPool, p2.ID, "tok-b", false)
-	storage.CreateAPIToken(context.Background(), testPool, p2.ID, "tok-c", false)
+	storage.CreateAPIToken(context.Background(), testPool, p1.ID, "tok-a", false, 90)
+	storage.CreateAPIToken(context.Background(), testPool, p2.ID, "tok-b", false, 90)
+	storage.CreateAPIToken(context.Background(), testPool, p2.ID, "tok-c", false, 90)
 
 	tokens, err := storage.ListAllAPITokens(context.Background(), testPool)
 	if err != nil {
@@ -238,7 +238,7 @@ func TestListAllAPITokens_acrossProjects(t *testing.T) {
 func TestDeleteAPITokenByID_found(t *testing.T) {
 	p := setupProjectForTokens(t)
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "del-by-id", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "del-by-id", false, 90)
 
 	deleted, err := storage.DeleteAPITokenByID(context.Background(), testPool, tok.ID)
 	if err != nil {
@@ -273,7 +273,7 @@ func TestDeleteAPITokenByID_ignoredProjectBoundary(t *testing.T) {
 	truncateProjects(t)
 	p1, _ := storage.CreateProject(context.Background(), testPool, "dbi-p1", "P1")
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p1.ID, "cross-del", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p1.ID, "cross-del", false, 90)
 
 	deleted, err := storage.DeleteAPITokenByID(context.Background(), testPool, tok.ID)
 	if err != nil {
@@ -288,7 +288,7 @@ func TestDeleteAPITokenByID_ignoredProjectBoundary(t *testing.T) {
 
 func TestCreateAPIToken_writable_true(t *testing.T) {
 	p := setupProjectForTokens(t)
-	tok, _, err := storage.CreateAPIToken(context.Background(), testPool, p.ID, "rw", true)
+	tok, _, err := storage.CreateAPIToken(context.Background(), testPool, p.ID, "rw", true, 90)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestCreateAPIToken_writable_true(t *testing.T) {
 
 func TestCreateAPIToken_writable_false(t *testing.T) {
 	p := setupProjectForTokens(t)
-	tok, _, err := storage.CreateAPIToken(context.Background(), testPool, p.ID, "ro", false)
+	tok, _, err := storage.CreateAPIToken(context.Background(), testPool, p.ID, "ro", false, 90)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -311,7 +311,7 @@ func TestCreateAPIToken_writable_false(t *testing.T) {
 func TestGetAPITokenByHash_writable_preserved(t *testing.T) {
 	p := setupProjectForTokens(t)
 
-	_, plaintext, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "rw-lookup", true)
+	_, plaintext, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "rw-lookup", true, 90)
 	tok, err := storage.GetAPITokenByHash(context.Background(), testPool, storage.HashAPIToken(plaintext))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -326,8 +326,8 @@ func TestListAPITokens_writable_field(t *testing.T) {
 	p := setupProjectForTokens(t)
 	truncateTokens(t)
 
-	storage.CreateAPIToken(context.Background(), testPool, p.ID, "read-only", false)
-	storage.CreateAPIToken(context.Background(), testPool, p.ID, "read-write", true)
+	storage.CreateAPIToken(context.Background(), testPool, p.ID, "read-only", false, 90)
+	storage.CreateAPIToken(context.Background(), testPool, p.ID, "read-write", true, 90)
 
 	tokens, err := storage.ListAPITokens(context.Background(), testPool, p.ID)
 	if err != nil {
@@ -352,7 +352,7 @@ func TestListAPITokens_writable_field(t *testing.T) {
 func TestUpdateAPIToken_renameAndFlipWritable(t *testing.T) {
 	p := setupProjectForTokens(t)
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "original", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "original", false, 90)
 
 	updated, err := storage.UpdateAPIToken(context.Background(), testPool, tok.ID, "renamed", p.ID, true)
 	if err != nil {
@@ -377,7 +377,7 @@ func TestUpdateAPIToken_changeProject(t *testing.T) {
 	p1, _ := storage.CreateProject(context.Background(), testPool, "upd-p1", "P1")
 	p2, _ := storage.CreateProject(context.Background(), testPool, "upd-p2", "P2")
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p1.ID, "tok", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p1.ID, "tok", false, 90)
 
 	updated, err := storage.UpdateAPIToken(context.Background(), testPool, tok.ID, "tok", p2.ID, false)
 	if err != nil {
@@ -404,7 +404,7 @@ func TestUpdateAPIToken_notFound(t *testing.T) {
 }
 
 func TestCreateAPIToken_unknownProject(t *testing.T) {
-	token, plaintext, err := storage.CreateAPIToken(t.Context(), testPool, "00000000-0000-0000-0000-000000000000", "orphan", false)
+	token, plaintext, err := storage.CreateAPIToken(t.Context(), testPool, "00000000-0000-0000-0000-000000000000", "orphan", false, 90)
 	require.Error(t, err)
 	require.Nil(t, token)
 	require.Empty(t, plaintext)
@@ -412,7 +412,7 @@ func TestCreateAPIToken_unknownProject(t *testing.T) {
 
 func TestCreateProvisioningToken(t *testing.T) {
 	truncateTokens(t)
-	token, plaintext, err := storage.CreateProvisioningToken(t.Context(), testPool, "pipeline")
+	token, plaintext, err := storage.CreateProvisioningToken(t.Context(), testPool, "pipeline", 90)
 	require.NoError(t, err)
 	require.Equal(t, "pipeline", token.Name)
 	require.True(t, token.CreateProjects)
@@ -429,7 +429,7 @@ func TestCreateProvisioningToken(t *testing.T) {
 func TestCreateProvisioningToken_insertError(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	token, plaintext, err := storage.CreateProvisioningToken(ctx, testPool, "pipeline")
+	token, plaintext, err := storage.CreateProvisioningToken(ctx, testPool, "pipeline", 90)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Nil(t, token)
 	require.Empty(t, plaintext)
@@ -437,7 +437,7 @@ func TestCreateProvisioningToken_insertError(t *testing.T) {
 
 func TestRenameProvisioningToken(t *testing.T) {
 	p := setupProjectForTokens(t)
-	provisioning, _, err := storage.CreateProvisioningToken(t.Context(), testPool, "before")
+	provisioning, _, err := storage.CreateProvisioningToken(t.Context(), testPool, "before", 90)
 	require.NoError(t, err)
 	renamed, err := storage.RenameProvisioningToken(t.Context(), testPool, provisioning.ID, "after")
 	require.NoError(t, err)
@@ -446,7 +446,7 @@ func TestRenameProvisioningToken(t *testing.T) {
 	require.True(t, renamed.CreateProjects)
 
 	// A project token is not a provisioning token.
-	project, _, err := storage.CreateAPIToken(t.Context(), testPool, p.ID, "project", false)
+	project, _, err := storage.CreateAPIToken(t.Context(), testPool, p.ID, "project", false, 90)
 	require.NoError(t, err)
 	renamed, err = storage.RenameProvisioningToken(t.Context(), testPool, project.ID, "after")
 	require.NoError(t, err)

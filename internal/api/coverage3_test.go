@@ -199,7 +199,7 @@ func TestGetTransactionErrors_bearerExcludesOtherProjects(t *testing.T) {
 		t.Fatalf("insert event: %v", err)
 	}
 
-	_, plaintext, err := storage.CreateAPIToken(ctx, testPool, testProject.ID, "trace-scope-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(ctx, testPool, testProject.ID, "trace-scope-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}

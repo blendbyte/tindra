@@ -872,7 +872,7 @@ func TestMCP_getMonitor_wrongBearer(t *testing.T) {
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(), "DELETE FROM projects WHERE id=$1", other.ID)
 	})
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "cov4-monitor-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "cov4-monitor-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}

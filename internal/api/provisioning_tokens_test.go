@@ -29,7 +29,7 @@ var provisioningAllowed = []string{
 
 func provisioningToken(t *testing.T) (*storage.APIToken, string) {
 	t.Helper()
-	tok, plaintext, err := storage.CreateProvisioningToken(t.Context(), testPool, "pipeline "+uuid.NewString())
+	tok, plaintext, err := storage.CreateProvisioningToken(t.Context(), testPool, "pipeline "+uuid.NewString(), 90)
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = storage.DeleteAPITokenByID(context.Background(), testPool, tok.ID) })
 	return tok, plaintext
@@ -172,7 +172,7 @@ func TestProjectScrubbing_invalid(t *testing.T) {
 
 func TestProjectToken_writesNameTheTokenInAuditLog(t *testing.T) {
 	h := issuesHandler()
-	tok, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "automation "+uuid.NewString(), true)
+	tok, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "automation "+uuid.NewString(), true, 90)
 	require.NoError(t, err)
 	fp := uuid.NewString()
 	a := seedIssueFull(t, fp+"-a", "Audited A")
@@ -219,11 +219,51 @@ func TestProvisioningToken_doesNotSeePeople(t *testing.T) {
 
 func TestProvisioningToken_expired(t *testing.T) {
 	tok, token := provisioningToken(t)
-	require.WithinDuration(t, time.Now().Add(90*24*time.Hour), tok.ExpiresAt, time.Hour)
 	_, err := testPool.Exec(t.Context(), `UPDATE api_tokens SET expires_at = NOW() - INTERVAL '1 second' WHERE id = $1`, tok.ID)
 	require.NoError(t, err)
 	rec := tokenWriteRequest(tokenHandler(), token, "GET", "/api/projects/metadata", "")
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+func TestCreateToken_expiry(t *testing.T) {
+	h := tokenHandler()
+	create := func(kind, expiry string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/tokens", strings.NewReader(`{"name":"expiry",`+kind+expiry+`}`))
+		req.AddCookie(authCookie())
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	for kind, route := range map[string]string{
+		`"project_id":"` + testProject.ID + `"`: "/api/issues",
+		`"create_projects":true`:                "/api/projects/metadata",
+	} {
+		for expiry, days := range map[string]int{
+			``:                       365,
+			`,"expires_in_days":90`:  90,
+			`,"expires_in_days":365`: 365,
+			`,"expires_in_days":0`:   0,
+		} {
+			rec := create(kind, expiry)
+			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+			var created struct {
+				Token string           `json:"token"`
+				Meta  storage.APIToken `json:"meta"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+			t.Cleanup(func() { _, _ = storage.DeleteAPITokenByID(context.Background(), testPool, created.Meta.ID) })
+			if days == 0 {
+				require.Nil(t, created.Meta.ExpiresAt, kind)
+			} else {
+				require.NotNil(t, created.Meta.ExpiresAt, kind+expiry)
+				require.WithinDuration(t, time.Now().Add(time.Duration(days)*24*time.Hour), *created.Meta.ExpiresAt, 2*time.Hour, kind+expiry)
+			}
+			require.Equal(t, http.StatusOK, tokenWriteRequest(h, created.Token, "GET", route, "").Code, kind+expiry)
+		}
+		for _, expiry := range []string{`-1`, `3651`, `"90"`} {
+			require.Equal(t, http.StatusBadRequest, create(kind, `,"expires_in_days":`+expiry).Code, expiry)
+		}
+	}
 }
 
 func TestProvisioningToken_manage(t *testing.T) {
@@ -268,7 +308,7 @@ func TestProvisioningToken_manage(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "renamed")
 	// Neither kind of token turns into the other.
 	require.Equal(t, http.StatusNotFound, send(authCookie(), "PATCH", path, `{"name":"x","project_id":"`+testProject.ID+`"}`).Code)
-	projectToken, _, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "stays", true)
+	projectToken, _, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "stays", true, 90)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusNotFound, send(authCookie(), "PATCH", "/api/tokens/"+projectToken.ID, `{"name":"x","create_projects":true}`).Code)
 

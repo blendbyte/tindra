@@ -27,7 +27,7 @@ func tokenWriteRequest(h http.Handler, token, method, path, body string) *httpte
 
 func TestWritableTokenIssueOperations(t *testing.T) {
 	h := issuesHandler()
-	_, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "issue automation", true)
+	_, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "issue automation", true, 90)
 	require.NoError(t, err)
 	fp := uuid.NewString()
 	a := seedIssueFull(t, fp+"-a", "Token A")
@@ -55,7 +55,7 @@ func TestWritableTokenIssueOperations(t *testing.T) {
 
 func TestWritableTokenSourcemapOperations(t *testing.T) {
 	h, _ := smHandler(t)
-	_, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "release automation", true)
+	_, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "release automation", true, 90)
 	require.NoError(t, err)
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -86,11 +86,11 @@ func TestProjectWritesRejectInsufficientAccess(t *testing.T) {
 	h, _ := smHandler(t)
 	other, err := storage.CreateProject(t.Context(), testPool, uuid.NewString(), "Other token scope")
 	require.NoError(t, err)
-	_, readOnly, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "read only", false)
+	_, readOnly, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "read only", false, 90)
 	require.NoError(t, err)
-	_, wrongProject, err := storage.CreateAPIToken(t.Context(), testPool, other.ID, "other project", true)
+	_, wrongProject, err := storage.CreateAPIToken(t.Context(), testPool, other.ID, "other project", true, 90)
 	require.NoError(t, err)
-	_, writable, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "write", true)
+	_, writable, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "write", true, 90)
 	require.NoError(t, err)
 	limitedUser := makeReadOnlyUser(t, uuid.NewString()+"@limited-write.example.com")
 	for _, route := range []struct{ method, path string }{
@@ -134,7 +134,7 @@ func TestWritableTokenCannotTargetForeignResources(t *testing.T) {
 	local := seedIssue(t, uuid.NewString(), "Local")
 	sm, err := store.Upload(t.Context(), other.ID, uuid.NewString(), "~/foreign.js", strings.NewReader(`{"version":3,"sources":[],"mappings":""}`))
 	require.NoError(t, err)
-	_, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "scoped writer", true)
+	_, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "scoped writer", true, 90)
 	require.NoError(t, err)
 	base := "/api/projects/" + testProject.Slug
 	for _, tc := range []struct{ method, path, body string }{
@@ -156,7 +156,7 @@ func TestWritableTokenCannotTargetForeignResources(t *testing.T) {
 
 func TestWritableTokenCannotAdministerInstance(t *testing.T) {
 	h := tokenHandler()
-	_, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "not an administrator", true)
+	_, token, err := storage.CreateAPIToken(t.Context(), testPool, testProject.ID, "not an administrator", true, 90)
 	require.NoError(t, err)
 	for _, tc := range []struct{ method, path string }{
 		{"POST", "/api/projects"},

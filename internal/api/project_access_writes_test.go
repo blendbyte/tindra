@@ -88,9 +88,9 @@ func TestProjectAccess_tokenListHidesOtherTeamsProjects(t *testing.T) {
 	user, cookie := restrictedSession(t)
 	mine, _ := restrictedProject(t, user.ID)
 	hidden, _ := restrictedProject(t)
-	_, _, err := storage.CreateAPIToken(ctx, testPool, hidden.ID, "hidden-token", false)
+	_, _, err := storage.CreateAPIToken(ctx, testPool, hidden.ID, "hidden-token", false, 90)
 	require.NoError(t, err)
-	_, _, err = storage.CreateAPIToken(ctx, testPool, mine.ID, "mine-token", false)
+	_, _, err = storage.CreateAPIToken(ctx, testPool, mine.ID, "mine-token", false, 90)
 	require.NoError(t, err)
 
 	rec := accessGet(t, cookie, "/api/tokens")

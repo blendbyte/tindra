@@ -769,7 +769,7 @@ func TestMCP_bearerToken_listIssues_scopedToProject(t *testing.T) {
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(), "DELETE FROM projects WHERE id = $1", other.ID)
 	})
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "mcp-scope-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "mcp-scope-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -821,7 +821,7 @@ func TestMCP_bearerToken_getIssue_crossProjectDenied(t *testing.T) {
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(), "DELETE FROM projects WHERE id = $1", other.ID)
 	})
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "mcp-cross-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "mcp-cross-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -944,7 +944,7 @@ func TestMCP_getLogs_levelFilter(t *testing.T) {
 }
 
 func TestMCP_getLogs_bearerScoped(t *testing.T) {
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "logs-bearer-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "logs-bearer-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -964,7 +964,7 @@ func TestMCP_getLogs_bearerScoped(t *testing.T) {
 // --- Phase 2: write tool permission checks ---
 
 func TestMCP_updateIssue_readOnlyToken(t *testing.T) {
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "ro-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "ro-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -989,7 +989,7 @@ func TestMCP_updateIssue_readOnlyToken(t *testing.T) {
 }
 
 func TestMCP_updateIssue_writableToken_notFound(t *testing.T) {
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rw-tok", true)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rw-tok", true, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1046,7 +1046,7 @@ func TestMCP_updateIssue_sessionAuth_noPermission(t *testing.T) {
 }
 
 func TestMCP_bulkUpdateIssues_readOnlyToken(t *testing.T) {
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "bulk-ro-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "bulk-ro-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1090,7 +1090,7 @@ func TestMCP_bulkUpdateIssues_sessionAuth(t *testing.T) {
 }
 
 func TestMCP_createAlertRule_readOnlyToken(t *testing.T) {
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "alert-ro-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "alert-ro-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1279,7 +1279,7 @@ func TestMCP_getTransaction_bearerCrossProjectDenied(t *testing.T) {
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(), "DELETE FROM projects WHERE id = $1", other.ID)
 	})
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "tx-cross-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "tx-cross-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1307,7 +1307,7 @@ func TestMCP_listIssueEvents_bearerCrossProjectDenied(t *testing.T) {
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(), "DELETE FROM projects WHERE id = $1", other.ID)
 	})
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "ev-cross-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "ev-cross-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1356,7 +1356,7 @@ func TestMCP_updateIssue_writableToken_success(t *testing.T) {
 	truncateIssues(t)
 	iss := seedIssue(t, "mcp-rw-update-fp", "RW Update Issue")
 
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rw-update-tok", true)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rw-update-tok", true, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1390,7 +1390,7 @@ func TestMCP_updateIssue_writableToken_crossProjectDenied(t *testing.T) {
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(), "DELETE FROM projects WHERE id = $1", other.ID)
 	})
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "rw-cross-tok", true)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "rw-cross-tok", true, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1423,7 +1423,7 @@ func TestMCP_bulkUpdateIssues_writableToken_projectScoping(t *testing.T) {
 		t.Fatalf("seed other issue: %v", err)
 	}
 
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "bulk-scope-tok", true)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "bulk-scope-tok", true, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1452,7 +1452,7 @@ func TestMCP_bulkUpdateIssues_writableToken_projectScoping(t *testing.T) {
 func TestMCP_createAlertRule_writableToken_denied(t *testing.T) {
 	truncateAlertRules(t)
 
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "alert-rw-tok", true)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "alert-rw-tok", true, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1477,7 +1477,7 @@ func TestMCP_updateIssue_writableToken_assigneeDenied(t *testing.T) {
 	truncateIssues(t)
 	iss := seedIssue(t, "mcp-rw-assign-fp", "RW Assign Issue")
 
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rw-assign-tok", true)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rw-assign-tok", true, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1514,7 +1514,7 @@ func TestMCP_bulkUpdateIssues_historyOnlyForUpdatedIssues(t *testing.T) {
 		t.Fatalf("seed other issue: %v", err)
 	}
 
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "bulk-hist-tok", true)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "bulk-hist-tok", true, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1618,7 +1618,7 @@ func TestMCP_ruleMatchesProjects_bearerListAlerts(t *testing.T) {
 	}
 	_ = rule
 
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rule-match-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rule-match-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -1765,7 +1765,7 @@ func TestMCP_listTransactions_hoursClampedHigh(t *testing.T) {
 // --- list_releases: bearer-scoped request ---
 
 func TestMCP_listReleases_bearerScoped(t *testing.T) {
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "releases-bearer-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "releases-bearer-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}

@@ -30,7 +30,7 @@ func TestAppUsersEndpoint_listingLookupAndScope(t *testing.T) {
 		{ProjectID: p1.ID, User: ingest.SentryUser{Identity: "api-alice", ID: "api-alice", Name: "Alice Picker", Email: "alice@picker.test"}, LastSeen: now},
 		{ProjectID: p2.ID, User: ingest.SentryUser{Identity: "api-bob", ID: "api-bob", Name: "Bob Picker"}, LastSeen: now.Add(-time.Minute)},
 	})
-	_, token, err := storage.CreateAPIToken(ctx, testPool, p1.ID, "picker-scope", false)
+	_, token, err := storage.CreateAPIToken(ctx, testPool, p1.ID, "picker-scope", false, 90)
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name, path string

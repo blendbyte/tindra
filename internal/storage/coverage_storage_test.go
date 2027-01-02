@@ -305,7 +305,7 @@ func TestListEventsForIssue_defaultLimit(t *testing.T) {
 func TestUpdateAPIToken_invalidProjectID(t *testing.T) {
 	p := setupProjectForTokens(t)
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "upd-proj", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, p.ID, "upd-proj", false, 90)
 
 	// Updating to a non-existent project_id should fail at the DB constraint level.
 	updated, err := storage.UpdateAPIToken(context.Background(), testPool, tok.ID, "renamed", "00000000-0000-0000-0000-000000000000", false)
@@ -540,7 +540,7 @@ func TestListAPITokens_includesExpired(t *testing.T) {
 	ctx := context.Background()
 
 	// Insert one normal and one expired token.
-	storage.CreateAPIToken(ctx, testPool, p.ID, "active", false)
+	storage.CreateAPIToken(ctx, testPool, p.ID, "active", false, 90)
 	testPool.Exec(ctx, `
 		INSERT INTO api_tokens (project_id, name, token_hash, writable, expires_at)
 		VALUES ($1, 'expired', 'deadbeef', false, NOW() - INTERVAL '1 day')

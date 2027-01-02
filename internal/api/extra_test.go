@@ -194,7 +194,7 @@ func TestListUsers_unauthenticated(t *testing.T) {
 
 func TestListUsers_bearerToken_forbidden(t *testing.T) {
 	testPool.Exec(context.Background(), "TRUNCATE api_tokens")
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "list-users-token", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "list-users-token", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}

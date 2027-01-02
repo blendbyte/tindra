@@ -16,7 +16,7 @@ import (
 // bearerToken creates a fresh API token for projectID and returns the plaintext.
 func bearerToken(t *testing.T, projectID string) string {
 	t.Helper()
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, projectID, "scope-test-tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, projectID, "scope-test-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create api token: %v", err)
 	}

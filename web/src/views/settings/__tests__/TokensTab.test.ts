@@ -107,7 +107,7 @@ describe('TokensTab', () => {
       const wrapper = mountTab()
       succeed(M.createToken, { token: 'tok_flash_123', meta: {} })
       await submitNewToken(wrapper, 'My Token')
-      expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'My Token', project_id: 'p1', writable: false })
+      expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'My Token', project_id: 'p1', writable: false, expires_in_days: 365 })
       expect(wrapper.find('.token-flash').exists()).toBe(true)
       expect(wrapper.find('.token-flash__val').text()).toBe('tok_flash_123')
       expect(wrapper.findAll('.btn').some(b => b.text().includes('Copy & dismiss'))).toBe(true)
@@ -246,7 +246,7 @@ describe('provisioning tokens', () => {
     await wrapper.find('.proj-card--form input[value="create"]').setValue(true)
     await wrapper.find('.proj-card--form input.field__input').setValue('Deploy pipeline')
     await wrapper.find('.proj-card--form').trigger('submit')
-    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'Deploy pipeline', create_projects: true })
+    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'Deploy pipeline', create_projects: true, expires_in_days: 365 })
   })
 
   it('disables the project and brings the picked one back for project access', async () => {
@@ -263,7 +263,7 @@ describe('provisioning tokens', () => {
     expect(select.element.value).toBe('p2')
     await wrapper.find('.proj-card--form input.field__input').setValue('CI')
     await wrapper.find('.proj-card--form').trigger('submit')
-    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'CI', project_id: 'p2', writable: true })
+    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'CI', project_id: 'p2', writable: true, expires_in_days: 365 })
   })
 
   it('shows the permission and only lets the name be edited', async () => {
@@ -287,7 +287,26 @@ describe('token project scope', () => {
     const wrapper = mountTab()
     await submitNewToken(wrapper, 'CI')
     expect(wrapper.find<HTMLSelectElement>('.proj-card--form select').element.value).toBe('p1')
-    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'CI', project_id: 'p1', writable: false })
+    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'CI', project_id: 'p1', writable: false, expires_in_days: 365 })
+  })
+
+  it('sends the picked expiry', async () => {
+    mockQueries({ projects: [p1] })
+    const wrapper = mountTab()
+    await openCreateForm(wrapper)
+    await wrapper.find('#new-token-expiry').setValue('0')
+    await wrapper.find('#new-token-name').setValue('CI')
+    await wrapper.find('.proj-card--form').trigger('submit')
+    expect(mutations[M.createToken]!.mutate).toHaveBeenCalledWith({ name: 'CI', project_id: 'p1', writable: false, expires_in_days: 0 })
+  })
+
+  it('marks expired tokens in the list', () => {
+    const t = { id: 't1', name: 'Old', project_id: 'p1', writable: false, created_at: '2024-01-01T00:00:00Z', last_used_at: null, expires_at: '2024-04-01T12:00:00Z' }
+    mockQueries({ projects: [p1], tokens: [t, { ...t, id: 't2', expires_at: '2999-04-01T12:00:00Z' }, { ...t, id: 't3', expires_at: null }] })
+    const cells = mountTab().findAll('.token-table tbody tr').map(r => r.findAll('td').at(-2)!.text())
+    expect(cells[0]).toMatch(/^Expired .*2024/)
+    expect(cells[1]).toMatch(/^[^E].*2999/)
+    expect(cells[2]).toBe('Never')
   })
 
   it('cannot create a project token without a project', async () => {

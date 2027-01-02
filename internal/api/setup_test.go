@@ -190,7 +190,7 @@ func TestSetupChecksRequireWritableBearerToken(t *testing.T) {
 	p := setupProject(t)
 	h := authHandler()
 	for _, writable := range []bool{false, true} {
-		_, token, err := storage.CreateAPIToken(t.Context(), testPool, p.ID, "setup-write-test", writable)
+		_, token, err := storage.CreateAPIToken(t.Context(), testPool, p.ID, "setup-write-test", writable, 90)
 		require.NoError(t, err)
 		req := httptest.NewRequest("POST", "/api/projects/"+p.Slug+"/setup-checks", nil)
 		req.Header.Set("Authorization", "Bearer "+token)

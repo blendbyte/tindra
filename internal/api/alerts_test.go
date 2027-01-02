@@ -798,7 +798,7 @@ func TestGetAlertRule_bearerTokenWrongProject(t *testing.T) {
 		t.Fatalf("create alert rule: %v", err)
 	}
 
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, otherProject.ID, "tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, otherProject.ID, "tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -836,7 +836,7 @@ func TestListAlertFirings_bearerTokenWrongProject(t *testing.T) {
 		t.Fatalf("create alert rule: %v", err)
 	}
 
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, otherProject.ID, "tok", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, otherProject.ID, "tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}

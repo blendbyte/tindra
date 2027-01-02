@@ -108,7 +108,7 @@ func TestGetIssue_byShortIDTokenScoped(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 	t.Cleanup(func() { testPool.Exec(context.Background(), "DELETE FROM projects WHERE id = $1", other.ID) })
-	_, token, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "short-id-tok", false)
+	_, token, err := storage.CreateAPIToken(context.Background(), testPool, other.ID, "short-id-tok", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}

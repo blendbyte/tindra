@@ -29,7 +29,7 @@ func TestBearerTokenAuth_allowsDataAccess(t *testing.T) {
 	truncateTokens(t)
 	truncateIssues(t)
 
-	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "bearer-test", false)
+	_, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "bearer-test", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestBearerTokenAuth_wrongProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create project: %v", err)
 	}
-	_, plaintext, _ := storage.CreateAPIToken(context.Background(), testPool, other.ID, "other-tok", false)
+	_, plaintext, _ := storage.CreateAPIToken(context.Background(), testPool, other.ID, "other-tok", false, 90)
 
 	// Use that token to access test-project - must be forbidden
 	req := httptest.NewRequest(http.MethodGet, "/api/projects/test-project/issues", nil)
@@ -120,8 +120,8 @@ func TestCreateToken_unknownProject(t *testing.T) {
 
 func TestListTokens_writableFieldPresent(t *testing.T) {
 	truncateTokens(t)
-	storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rw", true)
-	storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "ro", false)
+	storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "rw", true, 90)
+	storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "ro", false, 90)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/tokens", nil)
 	req.AddCookie(authCookie())

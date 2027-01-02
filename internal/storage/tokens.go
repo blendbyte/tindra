@@ -24,7 +24,8 @@ type APIToken struct {
 	CreateProjects bool       `json:"create_projects"`
 	CreatedAt      time.Time  `json:"created_at"`
 	LastUsedAt     *time.Time `json:"last_used_at,omitempty"`
-	ExpiresAt      time.Time  `json:"expires_at"`
+	// ExpiresAt is nil for a token that never expires.
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 // apiTokenColumns matches scanAPIToken.
@@ -41,16 +42,17 @@ func scanAPIToken(row pgx.Row, extra ...any) (*APIToken, error) {
 }
 
 // CreateAPIToken generates a new token for the given project. The plaintext is
-// returned exactly once - only the SHA-256 hash is stored.
-func CreateAPIToken(ctx context.Context, pool *pgxpool.Pool, projectID, name string, writable bool) (*APIToken, string, error) {
+// returned exactly once - only the SHA-256 hash is stored. The token expires after
+// expiresInDays, or never when that is 0.
+func CreateAPIToken(ctx context.Context, pool *pgxpool.Pool, projectID, name string, writable bool, expiresInDays int) (*APIToken, string, error) {
 	plaintext, hash, err := generateAPIToken()
 	if err != nil {
 		return nil, "", fmt.Errorf("generate token: %w", err)
 	}
 	t, err := scanAPIToken(pool.QueryRow(ctx, `
 		INSERT INTO api_tokens (project_id, name, token_hash, writable, expires_at)
-		VALUES ($1, $2, $3, $4, NOW() + INTERVAL '90 days')
-		RETURNING `+apiTokenColumns, projectID, name, hash, writable))
+		VALUES ($1, $2, $3, $4, NOW() + NULLIF($5::int, 0) * INTERVAL '1 day')
+		RETURNING `+apiTokenColumns, projectID, name, hash, writable, expiresInDays))
 	if err != nil {
 		return nil, "", fmt.Errorf("insert: %w", err)
 	}
@@ -58,17 +60,16 @@ func CreateAPIToken(ctx context.Context, pool *pgxpool.Pool, projectID, name str
 }
 
 // CreateProvisioningToken generates a token that belongs to no project and has
-// create_projects. Like a project token it expires after 90 days, and the
-// plaintext is returned exactly once.
-func CreateProvisioningToken(ctx context.Context, pool *pgxpool.Pool, name string) (*APIToken, string, error) {
+// create_projects. Expiry and plaintext work as in CreateAPIToken.
+func CreateProvisioningToken(ctx context.Context, pool *pgxpool.Pool, name string, expiresInDays int) (*APIToken, string, error) {
 	plaintext, hash, err := generateAPIToken()
 	if err != nil {
 		return nil, "", fmt.Errorf("generate token: %w", err)
 	}
 	t, err := scanAPIToken(pool.QueryRow(ctx, `
 		INSERT INTO api_tokens (name, token_hash, create_projects, expires_at)
-		VALUES ($1, $2, TRUE, NOW() + INTERVAL '90 days')
-		RETURNING `+apiTokenColumns, name, hash))
+		VALUES ($1, $2, TRUE, NOW() + NULLIF($3::int, 0) * INTERVAL '1 day')
+		RETURNING `+apiTokenColumns, name, hash, expiresInDays))
 	if err != nil {
 		return nil, "", fmt.Errorf("insert: %w", err)
 	}
@@ -173,7 +174,7 @@ func GetAPITokenByHash(ctx context.Context, pool *pgxpool.Pool, hash string) (*A
 	var touchDue bool
 	t, err := scanAPIToken(pool.QueryRow(ctx, `
 		SELECT `+apiTokenColumns+`, `+apiTokenTouchDueSQL+`
-		FROM api_tokens WHERE token_hash = $1 AND expires_at > NOW()
+		FROM api_tokens WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())
 	`, hash), &touchDue)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

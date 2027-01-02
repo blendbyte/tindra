@@ -13,7 +13,7 @@ import (
 func TestTokenTouchCoalescesDatabaseWrites(t *testing.T) {
 	p := setupProjectForTokens(t)
 	ctx := context.Background()
-	tok, plain, err := storage.CreateAPIToken(ctx, testPool, p.ID, "touch", false)
+	tok, plain, err := storage.CreateAPIToken(ctx, testPool, p.ID, "touch", false, 90)
 	require.NoError(t, err)
 	hash := storage.HashAPIToken(plain)
 	got, err := storage.GetAPITokenByHash(ctx, testPool, hash)

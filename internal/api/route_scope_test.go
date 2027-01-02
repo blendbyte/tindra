@@ -303,7 +303,7 @@ func seedHiddenProject(t *testing.T, member *storage.User) *hiddenProject {
 		`INSERT INTO releases (project_id, version) VALUES ($1, $2) RETURNING id`, p.ID, "rel-"+mark).Scan(&releaseID))
 	add("releaseID", releaseID, "rel-"+mark)
 
-	tok, _, err := storage.CreateAPIToken(ctx, testPool, p.ID, "tok-"+mark, false)
+	tok, _, err := storage.CreateAPIToken(ctx, testPool, p.ID, "tok-"+mark, false, 90)
 	require.NoError(t, err)
 	add("tokenID", tok.ID, "tok-"+mark)
 

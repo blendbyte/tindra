@@ -28,12 +28,16 @@ const newTokenProject = computed({
   set: (id) => { pickedProject.value = id },
 })
 const canCreate = computed(() => !!newTokenName.value.trim() && (newTokenAccess.value === 'create' || !!newTokenProject.value))
+// In days; 0 never expires.
+const DEFAULT_EXPIRY = 365
+const newTokenExpiry = ref(DEFAULT_EXPIRY)
 const flashToken = ref<string | null>(null)
 
 function resetTokenForm() {
   newTokenName.value = ''
   newTokenAccess.value = 'read'
   pickedProject.value = ''
+  newTokenExpiry.value = DEFAULT_EXPIRY
 }
 
 function closeTokenForm() {
@@ -59,7 +63,7 @@ function tokenBody(name: string, access: TokenAccess, project_id: string): Token
 }
 
 const { mutate: createToken, isPending: creatingToken } = useMutation({
-  mutationFn: (body: TokenBody) =>
+  mutationFn: (body: TokenBody & { expires_in_days: number }) =>
     apiFetch<{ token: string; meta: ApiToken }>('/api/tokens', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -130,7 +134,14 @@ function submitEditToken(e: Event) {
 function submitCreate(e: Event) {
   e.preventDefault()
   if (!canCreate.value) return
-  createToken(tokenBody(newTokenName.value.trim(), newTokenAccess.value, newTokenProject.value))
+  createToken({
+    ...tokenBody(newTokenName.value.trim(), newTokenAccess.value, newTokenProject.value),
+    expires_in_days: newTokenExpiry.value,
+  })
+}
+
+function isExpired(t: ApiToken) {
+  return !!t.expires_at && new Date(t.expires_at) <= new Date()
 }
 
 async function copyFlash() {
@@ -189,6 +200,15 @@ function revoke(id: string, name: string) {
             />
           </div>
           <TokenAccessFields v-model:access="newTokenAccess" v-model:project-id="newTokenProject" :projects="projects" />
+          <div class="field">
+            <label class="field__label" for="new-token-expiry">Expires</label>
+            <select id="new-token-expiry" v-model="newTokenExpiry" class="field__input">
+              <option :value="90">In 90 days</option>
+              <option :value="365">In 1 year</option>
+              <option :value="0">Never</option>
+            </select>
+            <div class="field__hint">This cannot be changed later.</div>
+          </div>
         </div>
         <div style="display: flex; gap: 8px; margin-top: 14px">
           <button
@@ -224,7 +244,7 @@ function revoke(id: string, name: string) {
         <td class="muted">{{ TOKEN_ACCESS[tokenAccess(t)].label }}</td>
         <td class="muted">{{ formatDate(t.created_at) }}</td>
         <td class="muted">{{ t.last_used_at ? formatDate(t.last_used_at) : 'Never' }}</td>
-        <td class="muted">{{ t.expires_at ? formatDate(t.expires_at) : 'Never' }}</td>
+        <td class="muted" :style="isExpired(t) ? 'color: var(--warning)' : ''">{{ isExpired(t) ? 'Expired ' : '' }}{{ t.expires_at ? formatDate(t.expires_at) : 'Never' }}</td>
         <td class="actions" style="position: relative; overflow: visible">
           <div v-if="canManageProjects" class="user-menu" @click.stop>
             <button

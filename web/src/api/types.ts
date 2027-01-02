@@ -245,7 +245,8 @@ export interface ApiToken {
   create_projects: boolean
   created_at: string
   last_used_at: string | null
-  expires_at: string
+  /** Null for a token that never expires. */
+  expires_at: string | null
 }
 
 export interface Release {

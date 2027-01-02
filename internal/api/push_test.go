@@ -519,7 +519,7 @@ func TestAlertRules_recipientsHiddenFromTokens(t *testing.T) {
 
 	// A project token does not, in the list or the rule.
 	truncateTokens(t)
-	_, token, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "tok", false)
+	_, token, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "tok", false, 90)
 	require.NoError(t, err)
 	for _, path := range []string{"/api/alert-rules", "/api/alert-rules/" + rule.ID} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)

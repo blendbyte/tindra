@@ -960,7 +960,7 @@ func TestCreateTokenGlobal_missingProjectID(t *testing.T) {
 func TestDeleteTokenGlobal_found(t *testing.T) {
 	testPool.Exec(context.Background(), "TRUNCATE api_tokens")
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "del-tok", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "del-tok", false, 90)
 
 	req := httptest.NewRequest(http.MethodDelete,
 		fmt.Sprintf("/api/tokens/%s", tok.ID), nil)
@@ -990,7 +990,7 @@ func TestDeleteTokenGlobal_notFound(t *testing.T) {
 func TestUpdateTokenGlobal_success(t *testing.T) {
 	testPool.Exec(context.Background(), "TRUNCATE api_tokens")
 
-	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "old-name", false)
+	tok, _, _ := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "old-name", false, 90)
 
 	body, _ := json.Marshal(map[string]any{
 		"name":       "new-name",
@@ -1595,7 +1595,7 @@ func TestGetProjectStats_returnsOpenIssueCounts(t *testing.T) {
 }
 
 func TestGetProjectStats_scopedByBearerToken(t *testing.T) {
-	tok, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "stats-scope-token", false)
+	tok, plaintext, err := storage.CreateAPIToken(context.Background(), testPool, testProject.ID, "stats-scope-token", false, 90)
 	if err != nil {
 		t.Fatalf("create token: %v", err)
 	}
